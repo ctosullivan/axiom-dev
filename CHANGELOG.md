@@ -723,3 +723,143 @@ the generic default-schema adapter's implementation (interface
 preserved), the `SessionStart`/`SessionEnd` hook pair, a test-runner
 wrapper, PR 2b (Ledgerkit adoption — depends on this PR merging first).
 Stage 2.2 is **not** marked Completed; this PR is not merged.
+
+## Stage 2.2 PR 2b handoff: CodeCompass retirement amendment and final corrections
+
+PR #6 merged into `main` (merge commit `1dbb0ab`) by the repository
+owner. The plan's §9 CodeCompass-retirement amendment (an isolated
+scratch-clone feasibility evaluation against Ledgerkit's real
+register, never the real checkout) and the resulting removal/adoption
+handoff for Ledgerkit's own orchestrator
+(`planning/phase-02-ledgerkit-codecompass-migration-handoff.md`) were
+added and then corrected across four independently-reviewed rounds,
+plus four final corrections (A1–A4) after a dedicated review pass:
+
+### Fixed
+
+- **A1**: Ledgerkit's existing `.gitignore` would have silently
+  dropped the installed `.claude/skills/axiom-work/` skill from
+  version control (`.claude/*` with only `!.claude/agents/`
+  re-included). Handoff now specifies the precise double-negation
+  exception needed, verified via `git check-ignore`/`git ls-files`.
+- **A2**: Replaced a persistent shell `PATH`-export requirement with
+  an explicit, quoted, repository-root-relative launcher invocation
+  (`"$(git rev-parse --show-toplevel)/dev-docs/tools/axiom_knowledge/axiom-knowledge"`),
+  adapted only in Ledgerkit's own installed skill copy — Axiom Dev's
+  generic source skill is unchanged.
+- **A3**: Handoff now pins its own exact source repository, its own
+  approved revision, and the pinned PR 2a implementation commit
+  (`1dbb0ab`), executable without relying on prior-conversation
+  context.
+- **A4**: Reconciled `planning/CONTEXT.md`/`planning/ROADMAP.md` to
+  state precisely what is and is not yet demonstrated, without
+  claiming scratch retrieval shows improved development
+  effectiveness.
+- One further genuine finding from native Codex review of the above
+  (not yet fixed when this section was first drafted): the four A2
+  launcher-invocation lines were themselves unquoted, breaking on a
+  repository path containing a space — fixed by quoting the resolved
+  path.
+
+No Stage 2.2 functionality implemented beyond the above corrections;
+no Ledgerkit changes made directly. PR #7 (an earlier, narrower
+reconciliation PR carrying equivalent content) was closed without
+merging once this PR's own reconciliation was confirmed sufficient.
+
+## PR #8 merge
+
+Merged into `main` (merge commit `9962dbb`) by the repository owner,
+after the final native Codex review at head `3adda2a` returned no
+findings and CI passed. Six historical review threads from earlier
+rounds, each individually superseded by a later corrective commit in
+this same PR's history, were resolved before merge rather than left
+open. Local `main` fast-forwarded; 173 deterministic tests and the
+governed-documentation check re-verified against the merged head.
+
+## Ledgerkit PR 2b: CodeCompass retirement, Axiom adoption (external repository)
+
+`ctosullivan/ledgerkit` [PR #1](https://github.com/ctosullivan/ledgerkit/pull/1)
+(merge commit `9882cfa`) merged 2026-11-29 by the repository owner,
+executing the handoff above: CodeCompass retired entirely from
+Ledgerkit's active tree (skill, config, generated state, pin-guard
+script, agent dependencies — confirmed absent by direct inspection);
+Axiom installed (pinned `axiom_knowledge` library + launcher, one
+same-session-subagent-reviewed scope manifest (disclosed at that
+isolation level, not asserted as stronger — see "Stage 2.2
+independent closeout" below) for
+`LK-COMPAT-PARSER-TAG-COMMODITY-001`, the four-claim comparative
+wiki, `.gitignore`/`CLAUDE.md` reconciliation). A separate Ledgerkit-
+side orchestrator re-verified all 10 of the handoff's own acceptance
+criteria hands-on in a fresh clone before merging, rather than taking
+the implementing session's own word. Two unrelated fixes rode along
+in the same review round, each its own merge:
+[ledgerkit PR #2](https://github.com/ctosullivan/ledgerkit/pull/2)
+(a pre-existing clean-room documentation initiative) and
+[PR #3](https://github.com/ctosullivan/ledgerkit/pull/3) (pinning
+Python 3.8/3.9 CI legs to `ubuntu-24.04` after GitHub's hosted-runner
+image dropped prebuilt binaries for them). Post-merge: 935 Ledgerkit
+tests pass, all 5 Python CI legs green, `pyproject.toml` unchanged.
+One real, confirmed-latent defect found in the pinned
+`native_adapter.py` during this review, filed upstream rather than
+patched locally in the pinned copy: `axiom-dev#9`.
+This repository's own code is unaffected by this entry; recorded here
+for cross-repository traceability only.
+
+## Stage 2.2 independent closeout
+
+Independent completion assessment against
+`planning/phase-02-stage-2.2-plan.md` §4's six acceptance criteria,
+re-verified directly against both repositories' merged state rather
+than either prior session's own summary — full detail in
+`planning/archive/phase-02-stage-2.2/README.md` and
+`planning/retros/phase-02-stage-2.2.md`.
+
+### Added
+
+- `planning/archive/phase-02-stage-2.2/README.md`: the closeout
+  archive entry (prepared, status "awaiting explicit owner
+  confirmation" — not yet added to `planning/archive/README.md`'s
+  top-level listing, since that file's own schema requires every
+  listed entry to already be human-approved as Completed). Registered
+  under `schemas/governed-documents.txt` with a mirrored schema.
+- `planning/retros/phase-02-stage-2.2.md`: achievements, overhead,
+  review findings and lessons learned.
+- `planning/phase-02-stage-2.3-plan.md`: a focused, not-yet-authorised
+  requirements plan for Stage 2.3 (native-register identity/reference
+  integrity, `related`/`impacted`, a deterministic CI gate, and
+  `axiom-dev#9`'s fix) — explicitly not an implementation-ready BUILD
+  plan and not itself an authorisation to build it.
+
+### Changed
+
+- `planning/ROADMAP.md`'s Stage 2.2 row and `planning/CONTEXT.md`
+  reconciled to the merged state above and the closeout recommendation
+  — **Stage 2.2 is recommended Completed but remains not marked
+  Completed pending explicit owner confirmation.**
+
+### Findings
+
+- A fresh-context, same-session subagent acceptance test (no prior
+  conversation context, working in its own fresh clone) retrieved all
+  four named claims via the installed skill and correctly distinguished
+  native from derived status for each; a separately dispatched
+  same-session subagent then independently re-read the authoritative
+  register/scope-manifest files itself and confirmed every reported
+  fact, while catching one real overclaim — the first agent's report
+  called the scope manifest's review "independently-reviewed" without
+  noting it was itself a same-session subagent dispatch. Corrected in
+  the archive entry; **neither test achieves strict cross-session
+  isolation**, disclosed as best-effort per `AGENTS.md` §6.
+- `axiom-dev#9` assessed against all six §4 criteria: confirmed
+  latent against Ledgerkit's real register data today, orthogonal to
+  every demonstrated criterion, **explicitly accepted as deferred
+  work, not silently dismissed**.
+- A real, previously undocumented usability finding: `find()` is
+  literal-substring matching, not tokenized — a reasonable multi-word
+  query can return `[]` with no signal distinguishing that from "no
+  such claim." Recorded for Stage 2.4's usefulness measurement, not
+  treated as a correctness defect.
+
+Stage 2.2 is **not** marked Completed by this entry; Phase 2 is not
+marked Completed; Stage 2.3 remains unauthorised and unstarted beyond
+the focused plan above.
