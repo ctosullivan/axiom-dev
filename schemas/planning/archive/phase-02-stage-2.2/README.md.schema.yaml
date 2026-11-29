@@ -1,0 +1,11 @@
+audience: contributors and reviewers examining Stage 2.2's closed-out record
+purpose: index the canonical Stage 2.2 plan, migration handoff and retrospective without moving or duplicating them, record the independent acceptance-criteria assessment, and name deferred work and open questions
+required_sections: [Status and accepted scope, Canonical record, Decisions and contracts, Independent acceptance-criteria assessment, Limitations and deferred work]
+authoritative_sources: [planning/ROADMAP.md, planning/phase-02-stage-2.2-plan.md, planning/phase-02-ledgerkit-codecompass-migration-handoff.md, docs/phase-archiving.md, AGENTS.md]
+acceptance_criteria:
+  - Stage 2.2's completion status matches planning/ROADMAP.md exactly, including if it is still awaiting owner confirmation rather than Completed
+  - the archive links to the canonical Stage 2.2 plan, migration handoff and retrospective rather than moving or duplicating them
+  - each of the plan's six §4 acceptance criteria is individually assessed with its own evidence, not asserted as a block
+  - axiom-dev issue #9 is explicitly assessed and dispositioned (blocking or accepted-deferred), not silently dismissed
+  - the fresh-context acceptance test's actual isolation level is named explicitly as best-effort, not asserted as strict independence
+  - native-register identity/reference integrity and related/impacted are both stated as open Stage 2.3 work, not silently resolved
