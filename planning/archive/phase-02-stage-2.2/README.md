@@ -42,10 +42,26 @@ development effectiveness (unproven, requires Stage 2.4+ dogfooding).
   review record; not duplicated into `planning/phase-02-planning-review.md`,
   which covers Stage 2.1's own rounds specifically.
 - [Stage 2.1 oracle evidence](../../../evidence/phase-2-stage-2.1-oracle/README.md) —
-  referenced, not re-run, by this stage's two EC-022-adjacent wiki
-  claims (`LK-COMPAT-CHECKASSERTIONS-001`, `LK-COMPAT-DECIMALMARK-001`);
-  neither reached `VERIFIED` status this stage, so no fresh oracle
-  cross-check was required or performed against them this round.
+  this stage's two EC-022-adjacent wiki claims
+  (`LK-COMPAT-CHECKASSERTIONS-001`, `LK-COMPAT-DECIMALMARK-001`) were
+  cross-checked against it directly by a separately dispatched
+  independent reviewer this round (found by native Codex review of
+  this closeout itself: the plan's §4.4 requirement to check the
+  oracle "where claim 1/2 touch EC-022's own area" is not conditional
+  on derived status, and an earlier draft of this entry incorrectly
+  treated it as such). **Both confirmed**: `LK-COMPAT-CHECKASSERTIONS-001`'s
+  stated exclusion of "balance assignments (implied-amount inference
+  from a bare assertion)" is the evidence-backed call, not an
+  arbitrary one — oracle rows 1 and 3 show hledger handling that exact
+  input cleanly while Ledgerkit currently crashes (row 1) or silently
+  corrupts data (row 3), confirming it is a real, currently-unresolved
+  divergence correctly excluded from this claim's own coverage.
+  `LK-COMPAT-DECIMALMARK-001`'s stated relation to "the comma/period
+  distinction EC-022's own fixture matrix depends on" also confirmed —
+  the oracle's comma-decimal rows (3, 5, 6, 7, 8) each carry an
+  explicit `decimal-mark ,` directive, and that axis is what produces
+  EC-022's two distinct observed failure symptoms (crash vs.
+  corruption), not a cosmetic variation.
 
 ## Decisions and contracts
 
@@ -102,15 +118,40 @@ either implementing session's own summary:
    both subagents were dispatched by the same orchestrating session
    that already knew the expected answers, consistent with `AGENTS.md`
    §6's "best-effort isolation, not strict isolation" category, named
-   here rather than asserted as stronger than it was.
+   here rather than asserted as stronger than it was. A third,
+   separately dispatched subagent additionally cross-checked claims 1
+   and 2 directly against the Stage 2.1 oracle evidence — required by
+   §4.4 wherever claim 1/2 touch EC-022's own area, regardless of
+   derived status (an earlier draft of this entry incorrectly treated
+   that check as conditional on reaching `VERIFIED`; corrected after
+   native Codex review of this closeout itself found the gap). Both
+   boundaries confirmed — see "Canonical record" above for the detail.
 5. **No write path; native record never altered; `VERIFIED` never
    paired with a null scope — PASSED**, re-checked against the real
    merged implementation and the real claims above.
-6. **No causal-superiority claim — PASSED.** This stage demonstrates
-   the mechanism works on real data and records real construction
-   overhead (`planning/retros/phase-02-stage-2.2.md`); it does not
-   and should not be read to claim improved development effectiveness,
-   which remains unproven pending Stage 2.4+ dogfooding.
+6. **Setup overhead and retrieval usefulness measured; no
+   causal-superiority claim — PASSED**, both halves of §4.6, not only
+   the second (an earlier draft of this entry assessed only the
+   no-causal-claim half; corrected after native Codex review of this
+   closeout found the measurement half unassessed). Measured this
+   round, directly: Ledgerkit PR #1's own adoption diff is 36 files
+   changed, +1757/−1473 lines (`gh pr view 1 --json files,additions,deletions`,
+   isolated from the two unrelated PRs merged alongside it); the one
+   scope manifest's review effort is recorded in its own `reviewed_by`
+   field as one review pass finding two corrections, both applied
+   before finalising; a fresh invocation from a disposable clone this
+   round confirmed real `--task-id`-threaded CLI events with the
+   required shape (`task_start`, `knowledge_get`, `knowledge_find`,
+   `task_accepted`, each with a populated `git_revision`, `null`
+   `session_id` as designed, and `knowledge_find`'s
+   `result_count`/`returned_claim_ids` telemetry present) — not merely
+   assumed from the design. Retrieval usefulness: the fresh-context
+   test above took roughly 5–8 minutes end-to-end; its independent
+   verifier, under 2 minutes. This stage demonstrates the mechanism
+   works on real data and records real construction overhead
+   (`planning/retros/phase-02-stage-2.2.md`); it does not and should
+   not be read to claim improved development effectiveness, which
+   remains unproven pending Stage 2.4+ dogfooding.
 
 **Axiom Dev issue [#9](https://github.com/ctosullivan/axiom-dev/issues/9)**
 (a real precedence bug: a detected scope-manifest conflict is silently

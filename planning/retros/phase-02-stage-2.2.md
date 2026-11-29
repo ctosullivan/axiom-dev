@@ -106,6 +106,20 @@ signal going forward).
   reached) — a real defect worth fixing, not a Stage 2.2 blocker. See
   the completion assessment for the explicit accept-as-deferred
   disposition.
+- **This closeout's own first draft repeated the exact failure mode
+  it was assessing for.** Native Codex review of this closeout PR
+  found two real gaps: criterion 4's oracle cross-check for the
+  EC-022-adjacent claims was incorrectly treated as conditional on
+  reaching `VERIFIED` status (the plan's §4.4 condition is actually
+  "wherever claim 1/2 touch EC-022's own area," unconditional); and
+  criterion 6 was assessed only for "no causal-superiority claim,"
+  silently dropping §4.6's separate requirement to actually measure
+  setup overhead and retrieval usefulness. Both fixed by actually
+  performing the missing checks (a third dispatched subagent for the
+  oracle cross-check; direct measurement of PR #1's diff size, the
+  scope manifest's recorded review effort, and a fresh real JSONL
+  event-log capture) rather than only editing the prose to sound more
+  careful.
 - **Trusting a write-capable subagent to stay in a read-only lane
   failed once, on the Ledgerkit side of this review** (recorded in
   Ledgerkit's own retro, not duplicated in full here): a dispatched
