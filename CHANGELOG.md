@@ -863,3 +863,45 @@ than either prior session's own summary — full detail in
 Stage 2.2 is **not** marked Completed by this entry; Phase 2 is not
 marked Completed; Stage 2.3 remains unauthorised and unstarted beyond
 the focused plan above.
+
+## Stage 2.2 owner confirmation: Completed, with three qualifications
+
+### Changed
+
+- The repository owner explicitly confirmed Phase 2, Stage 2.2
+  **Completed** on 2026-11-30, subject to three recorded
+  qualifications, reconciled across `planning/ROADMAP.md`,
+  `planning/CONTEXT.md`, `planning/archive/README.md` and
+  `planning/archive/phase-02-stage-2.2/README.md`:
+  1. The fresh-context acceptance test (criterion 4) is accepted
+     **at best-effort isolation only**. The migration handoff's own
+     stronger §C.3 criterion — a genuinely new Claude Code session,
+     not the implementing session re-describing its own work — was
+     **not** demonstrated by either this closeout or Ledgerkit's own
+     implementation PR, and is recorded as outstanding, not passed
+     under that stricter reading.
+  2. [`axiom-dev#9`](https://github.com/ctosullivan/axiom-dev/issues/9)
+     is accepted as deferred **on condition** it receives a
+     regression-tested fix in Stage 2.3 before any stronger
+     assurance gating is placed on `derived.status` — not an
+     unconditional deferral.
+  3. All other limitations and evidence disclosures are preserved
+     as previously recorded, including that improved development
+     effectiveness remains unproven.
+- `planning/ROADMAP.md`'s Stage 2.2 row now reads **Completed** and
+  the stage is added to both `planning/ROADMAP.md`'s and
+  `planning/archive/README.md`'s "Archived stages" listings (not
+  done in the prior entry above, since that file's own schema
+  requires prior human approval before listing).
+- Resolved the open question of why only one of four known
+  git-untracked CodeCompass artifacts showed in Ledgerkit's plain
+  `git status`: the other three (`context-graph.db`,
+  `.claude/skills/codecompass/SKILL.md`, `.claude/commands/discovery.md`)
+  are gitignored, not absent — confirmed by direct `git check-ignore -v`
+  inspection. All four still exist on disk; the archive entry's
+  existing claim was accurate.
+
+Phase 2 itself remains **not** marked Completed. Stage 2.3 remains
+**unauthorised and unstarted** beyond the focused plan already
+prepared. This closeout PR (#10) requires its own, separate merge
+approval, not granted by this confirmation.

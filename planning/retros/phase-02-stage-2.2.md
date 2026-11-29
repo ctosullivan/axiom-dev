@@ -1,10 +1,14 @@
 # Phase 2, Stage 2.2 retrospective — Minimal comparative knowledge
 
-**Status note:** written as part of an independent closeout assessment,
-before the repository owner has confirmed marking this stage Completed
-in `planning/ROADMAP.md`. If the owner declines or defers that
-confirmation, this retrospective's observations stand regardless —
-nothing here is rewritten to match a later decision either way.
+**Status note:** written as part of an independent closeout assessment.
+The repository owner confirmed Stage 2.2 Completed on 2026-11-30, with
+three qualifications (fresh-context isolation accepted at best-effort
+only; `axiom-dev#9` deferred on condition of a Stage 2.3
+regression-tested fix before stronger assurance gating; improved
+development effectiveness remains unproven — see
+`planning/archive/phase-02-stage-2.2/README.md`). This retrospective's
+observations stand as originally written; nothing here is rewritten
+to match that later decision.
 
 ## Intended outcome
 

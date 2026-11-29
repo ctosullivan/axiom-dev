@@ -14,11 +14,17 @@ remain in [the qualification record](../evidence/phase-1-owner-acceptance.md).
 **Phase 2 — Planned, not in implementation. Stage 2.1 Completed**
 (owner decision 2026-11-25, following the merge of
 [PR #4](https://github.com/ctosullivan/axiom-dev/pull/4) —
-[archive](archive/phase-02-stage-2.1/README.md)). **Stage 2.2 both
-PRs are now merged and independently assessed; recommended Completed,
-awaiting explicit owner confirmation** — [closeout assessment](archive/phase-02-stage-2.2/README.md),
-not yet reflected as Completed in `planning/ROADMAP.md` pending that
-confirmation. The objective is a reusable, knowledge-based methodology
+[archive](archive/phase-02-stage-2.1/README.md)). **Stage 2.2
+Completed** (owner decision 2026-11-30 — [archive](archive/phase-02-stage-2.2/README.md)),
+with three qualifications the owner recorded at approval: the
+fresh-context acceptance test is accepted at best-effort isolation
+only, not the migration handoff's own stronger "genuinely new Claude
+Code session" criterion, which was not demonstrated by either
+repository; [`axiom-dev#9`](https://github.com/ctosullivan/axiom-dev/issues/9)
+(a real, confirmed-latent precedence defect) is accepted as deferred
+on condition it receives a regression-tested fix in Stage 2.3 before
+any stronger assurance gating; and improved development effectiveness
+remains unproven. The objective is a reusable, knowledge-based methodology
 packaged for independent adoption. The [roadmap](ROADMAP.md) and
 [Phase 2 proposal](phase-02-template.md) put a **real Ledgerkit/hledger
 vertical slice first**: establish an independent behavioural oracle
@@ -72,20 +78,29 @@ dependency or the project's purpose.
   Python 3.8/3.9 CI legs to `ubuntu-24.04` after a GitHub runner-image
   change, unrelated to this migration). Post-merge: 935 Ledgerkit
   tests pass, all 5 Python CI legs green, `pyproject.toml` unchanged.
-- **This round: independent Stage 2.2 closeout.** All six
+- **Stage 2.2 independent closeout, now owner-confirmed Completed
+  (2026-11-30), with three qualifications.** All six
   `planning/phase-02-stage-2.2-plan.md` §4 acceptance criteria
   re-verified directly against the merged state (not either prior
   session's summary); a fresh-context subagent acceptance test and a
   separate independent verifier both re-run against the real, merged
-  register; `axiom-dev#9` (a real, confirmed-latent precedence bug in
-  the pinned `native_adapter.py`) assessed as non-blocking and
-  explicitly accepted as deferred. Full detail:
+  register, at best-effort isolation only — the migration handoff's
+  own stronger §C.3 criterion (a genuinely new Claude Code session)
+  was not demonstrated by either repository, and is recorded as such,
+  not passed under that stricter reading. `axiom-dev#9` (a real,
+  confirmed-latent precedence bug in the pinned `native_adapter.py`)
+  assessed as non-blocking and accepted as deferred **on condition it
+  is fixed, with a regression test, in Stage 2.3 before any stronger
+  assurance gating**. Full detail:
   `planning/archive/phase-02-stage-2.2/README.md`,
-  `planning/retros/phase-02-stage-2.2.md`. **Recommended Completed;
-  awaiting explicit owner confirmation — not yet marked Completed in
-  `planning/ROADMAP.md`.** A focused, not-yet-authorised Stage 2.3
-  plan has been prepared separately
-  (`planning/phase-02-stage-2.3-plan.md`) for after that confirmation.
+  `planning/retros/phase-02-stage-2.2.md`. PR #10 carries these
+  closeout changes; the next step is final CI/Codex verification and
+  then a **separate** merge approval — this confirmation marks the
+  stage, it does not itself merge the PR. A focused, not-yet-authorised
+  Stage 2.3 plan has been prepared separately
+  (`planning/phase-02-stage-2.3-plan.md`), prioritising deterministic
+  integrity/drift detection first, then meaningful Ledgerkit
+  dogfooding, per the owner's stated sequencing.
 - Phase 2's `related`/`impacted` API, native-register identity/
   reference integrity checking, and the reusable template **do not
   yet exist**; do not imply they have been implemented. They are
@@ -111,18 +126,18 @@ dependency or the project's purpose.
 sets the accepted Phase 2/3 direction. This roadmap refinement changes
 **sequencing and proposed scope, not the accepted architectural decision**.
 
-**Next action:** Stage 2.2's independent closeout assessment is
-prepared (this PR) and recommends marking it Completed — **explicit
-repository-owner confirmation of that recommendation is the next
-required action**, per `docs/development-lifecycle.md`'s phase-
-acceptance procedure (an agent prepares, a human confirms). Once
-given, the remaining mechanical steps are: flip `planning/ROADMAP.md`'s
-Stage 2.2 row to **Completed**, add it to `planning/archive/README.md`'s
-"Archived stages" list (deliberately not done yet — that file's own
-schema requires every listed entry to already be human-approved as
-Completed), and merge this closeout PR after required checks and a
-**separate** merge approval. **Phase 2 itself is not marked
-Completed**, and **Stage 2.3 remains unauthorised and unstarted** —
-only a focused, independently reviewable plan for it has been
-prepared (`planning/phase-02-stage-2.3-plan.md`), per this round's own
-explicit scope limit.
+**Next action:** the repository owner confirmed Stage 2.2 Completed on
+2026-11-30, with the three qualifications recorded above and in the
+archive entry — per `docs/development-lifecycle.md`'s phase-acceptance
+procedure (an agent prepares, a human confirms). `planning/ROADMAP.md`'s
+Stage 2.2 row and `planning/archive/README.md`'s "Archived stages"
+list are both updated to reflect that confirmation in this same round.
+**The closeout PR (#10) itself is not yet merged** — documentation
+validation, required CI and a final native Codex review on the
+qualification updates are the next step, after which PR #10 requires
+a **separate** merge approval before merging. **Phase 2 itself is not
+marked Completed**, and **Stage 2.3 remains unauthorised and
+unstarted** — only a focused, independently reviewable plan for it has
+been prepared (`planning/phase-02-stage-2.3-plan.md`), prioritising
+deterministic integrity and drift detection first, then meaningful
+Ledgerkit dogfooding, per the owner's explicit sequencing preference.

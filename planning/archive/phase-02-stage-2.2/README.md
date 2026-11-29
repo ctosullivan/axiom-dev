@@ -2,9 +2,29 @@
 
 ## Status and accepted scope
 
-**Independently assessed and recommended Completed; awaiting explicit
-repository-owner confirmation** — not yet asserted as decided. Both
-constituent PRs are merged: Axiom Dev
+**Completed, by explicit repository-owner decision on 2026-11-30**,
+subject to three qualifications the owner recorded at approval time,
+preserved verbatim below rather than absorbed into the prose as if
+no condition attached:
+
+1. The fresh-context acceptance demonstration (criterion 4 below) is
+   accepted **at best-effort isolation only**. The migration
+   handoff's own stronger criterion C.3 — "a genuinely new Claude
+   Code session, not the implementing session re-describing its own
+   work" — was **not** demonstrated by either this closeout or
+   Ledgerkit's own implementation PR, and must not be read as passed
+   under that stricter interpretation.
+2. [`axiom-dev#9`](https://github.com/ctosullivan/axiom-dev/issues/9)
+   is accepted as a known, deferred correctness defect, **on the
+   condition that it receives a regression-tested fix in Stage 2.3
+   before any stronger assurance gating is placed on `derived.status`.**
+   It does not block this stage's completion; it does block treating
+   Stage 2.3's eventual output as trustworthy until fixed.
+3. All other limitations and evidence disclosures below are
+   preserved as recorded, including that improved development
+   effectiveness remains unproven.
+
+Both constituent PRs are merged: Axiom Dev
 [PR #6](https://github.com/ctosullivan/axiom-dev/pull/6) (merge commit
 `1dbb0ab`, the reusable `get`/`find` library) and
 [PR #8](https://github.com/ctosullivan/axiom-dev/pull/8) (merge commit
@@ -126,6 +146,17 @@ either implementing session's own summary:
    that check as conditional on reaching `VERIFIED`; corrected after
    native Codex review of this closeout itself found the gap). Both
    boundaries confirmed — see "Canonical record" above for the detail.
+   **This satisfies the Stage 2.2 plan's own §4.4 wording, at
+   best-effort isolation only. It does not satisfy the migration
+   handoff's separately stated, stronger §C.3 criterion** — "a
+   genuinely new Claude Code session, not the implementing session
+   re-describing its own work" — which neither this closeout's
+   dispatches nor Ledgerkit's own implementation PR achieved; both
+   used same-session subagent dispatches only. The repository owner's
+   approval of this stage explicitly accepts the weaker,
+   actually-demonstrated reading and records the stronger one as
+   outstanding (see "Status and accepted scope" qualification 1) —
+   not silently reconciled as a pass under the stricter reading.
 5. **No write path; native record never altered; `VERIFIED` never
    paired with a null scope — PASSED**, re-checked against the real
    merged implementation and the real claims above.
@@ -163,7 +194,12 @@ today (both real `verified` claims carry `verified_by`/`verified_date`,
 so the vulnerable code path is never reached), and orthogonal to all
 six criteria above, none of which exercise the missing-reviewer-metadata
 branch. Fixing it is not Stage 2.2 scope; it remains open, tracked
-upstream, for a future round.
+upstream. **The repository owner's completion decision (2026-11-30)
+accepts this deferral on an explicit condition, not unconditionally:
+the fix must land as a regression-tested correction in Stage 2.3
+before any stronger assurance gating is placed on `derived.status`**
+(see "Status and accepted scope" qualification 2 above; the Stage 2.3
+focused plan already scopes this fix at §1 item 3, §2 and §4 item 4).
 
 ## Limitations and deferred work
 
@@ -176,13 +212,22 @@ upstream, for a future round.
 - **`related`/`impacted` do not exist.** Deferred to Stage 2.3 by the
   plan's own, unchanged decision.
 - **Axiom Dev issue #9** (above) is a real, confirmed-latent defect in
-  the pinned `native_adapter.py`, explicitly accepted as deferred,
-  not fixed by this stage.
+  the pinned `native_adapter.py`, accepted as deferred **on the
+  repository owner's explicit condition that it is fixed, with a
+  regression test, in Stage 2.3 before any stronger assurance gating**
+  — not unconditionally closed out, not fixed by this stage itself.
 - **Neither acceptance test in this closeout, nor the scope manifest's
   own review, achieved strict cross-session independence** — all were
   same-session subagent dispatches. `docs/agent-isolation.md`'s
   vocabulary and `AGENTS.md` §6's "best-effort isolation" framing
-  apply; this is disclosed, not glossed over.
+  apply; this is disclosed, not glossed over. **The migration
+  handoff's own stronger §C.3 criterion — a genuinely new Claude Code
+  session, not the implementing session re-describing its own work —
+  was not demonstrated by either this stage or Ledgerkit's own
+  implementation PR**; the repository owner's completion decision
+  (2026-11-30) explicitly accepts the weaker, actually-achieved
+  reading and records the stronger one as a named, outstanding gap,
+  not a passed criterion.
 - **Development-effectiveness improvement remains unproven.** This
   stage demonstrates the mechanism works correctly on real data and
   records real construction overhead; it makes no claim of causal
