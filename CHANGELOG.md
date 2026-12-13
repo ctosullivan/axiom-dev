@@ -1541,3 +1541,36 @@ event-log exclusion itself doesn't regress the guard, the nested-
 examples non-match, and the malformed-shape case). Contract updated
 (clauses 13, 15 revised; new clause 16). 259/259 tests pass. Codex
 review requested again on the new head.
+
+## PR A corrective round: native Codex review, commit 625054b (2026-12-13)
+
+Two further findings, both confirmed real:
+
+- **The historical register location was resolved once, from
+  `candidate_head`'s own `knowledge/README.md`, and reused for the
+  `merge_base` snapshot.** A candidate that also relocates the
+  register (changes the `register:` directive) silently produced an
+  empty base register, making a genuinely removed claim at the old
+  location invisible to the obligation diff entirely -- confirmed by
+  a real fixture (relocating from a register containing claim A to a
+  new one containing only claim B produced zero findings). Fixed: a
+  new `resolve_register_relative_at_revision` resolves the register's
+  own location independently at `merge_base`, via a revision-aware
+  `git show` of `knowledge/README.md` at that exact revision, mirroring
+  `discovery._read_register_directive`'s own parsing.
+- **Upstream-transition matching used only a claim's current value**,
+  checked against a project-wide set of distinct observed transitions.
+  Two claims for the same project undergoing *different* transitions
+  in one comparison window cross-matched whenever the first claim's
+  own post-bump value happened to equal the second transition's
+  starting value (claim A: 1.52.3->1.52.4; claim B, same project:
+  1.52.4->1.52.5 -- A's post-bump value, 1.52.4, coincidentally equals
+  B's transition's own `from`), leaving A flagged for a transition it
+  never underwent, with no way for A's own correct disposition to
+  cover it. Fixed: a claim is now only considered party to a
+  transition if its own `merge_base`-side value equals that
+  transition's own starting value.
+
+Two new regression tests added, each reproducing one finding directly
+with a real two-entity fixture. Contract clauses 10/11 updated to
+match. 261/261 tests pass.

@@ -122,7 +122,18 @@ without redesign:
     no revision-aware form (its own public signature reads the working
     tree by construction, and is not duplicated here to give it one) —
     see rule 15 below for how that one remaining dependency is
-    guarded.
+    guarded. **The register's own location is resolved independently
+    at each revision** (`resolve_register_relative_at_revision`,
+    reading `knowledge/README.md`'s `register:` directive via `git
+    show` at that specific revision), never assumed to be the same
+    path at `merge_base` as at `candidate_head` — found necessary by
+    native Codex review of PR #12, commit `625054b`: reusing
+    `candidate_head`'s own register location for the `merge_base`
+    snapshot silently returned an empty base register whenever a
+    candidate also relocated the register, making a genuinely removed
+    claim invisible to rule 13's obligation diff entirely (the
+    historical lookup pointed at the wrong directory and simply found
+    nothing there).
 11. Calls, unconditionally and independently of one another's result:
     checks A.1–A.5 above (against `candidate_head`); `api.impacted()`
     (against the built change records); a **direct**
@@ -141,6 +152,20 @@ without redesign:
     same change set with no independent review at all — pass this
     gate unreviewed. Every claim actually touched by an observed
     transition requires a matching disposition here, full stop.
+
+    **A claim is "party to" a given transition only if its own
+    `merge_base`-side value equals that transition's own `from` value**
+    — matching by a claim's *current* value alone, against a
+    project-wide set of distinct transitions, would cross-attribute
+    one claim's already-completed transition to a *different* claim's
+    unrelated transition for the same project whenever the first
+    claim's post-bump value happens to equal the second transition's
+    starting value (e.g. claim A: `1.52.3`→`1.52.4`; claim B, same
+    project: `1.52.4`→`1.52.5` — A's own post-bump value, `1.52.4`,
+    coincidentally equals B's transition's `from`). Found by native
+    Codex review of PR #12, commit `625054b`, with exactly this
+    two-claim fixture; each claim's own disposition then correctly
+    covers only the transition it actually underwent.
 
 12. **Disposition/waiver cross-referencing**, against
     `knowledge/impact-dispositions/<claim_id>.yaml`:

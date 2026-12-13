@@ -23,7 +23,13 @@ from pathlib import Path
 import yaml
 
 from . import api
-from .discovery import discover_register_root, discover_repo_root
+from .discovery import (
+    DEFAULT_REGISTER_RELATIVE_PATH,
+    MARKER_RELATIVE_PATH,
+    _REGISTER_DIRECTIVE_PREFIX,
+    discover_register_root,
+    discover_repo_root,
+)
 from .errors import AxiomKnowledgeError, InvalidChangeSpecError
 from .native_adapter import REGISTER_FILE_SUFFIX, RegisterIndex, extract_dependency_paths
 from .scope_manifest import SCOPE_MANIFEST_SUBDIR
@@ -227,6 +233,34 @@ def _show_yaml(repo_root: Path, revision: str, path: str) -> dict | None:
     except yaml.YAMLError:
         return None
     return raw if isinstance(raw, dict) else None
+
+
+def resolve_register_relative_at_revision(repo_root: Path, revision: str) -> str:
+    """The register's own location can change between `merge_base` and
+    `candidate_head` (`knowledge/README.md`'s `register:` directive is
+    itself an ordinary tracked file) -- resolved independently at each
+    revision, mirroring `discovery._read_register_directive`'s own
+    parsing exactly, via a revision-aware `git show` rather than
+    `discover_register_root`'s working-tree read.
+
+    **Why this exists, found by native Codex review of PR #12, commit
+    `625054b`**: resolving the register location once (from the
+    working tree, i.e. `candidate_head`'s own state) and reusing that
+    same path for the `merge_base` snapshot silently returns an empty
+    base register whenever a candidate PR also relocates the register
+    -- a real fixture showed a genuinely removed claim at the old
+    location becoming invisible to the SS7.4 obligation diff entirely,
+    since the historical lookup was pointed at the wrong directory and
+    simply found nothing there."""
+    text_result = _git(repo_root, "show", f"{revision}:{MARKER_RELATIVE_PATH}")
+    if text_result.returncode != 0:
+        return DEFAULT_REGISTER_RELATIVE_PATH
+    for line in text_result.stdout.splitlines():
+        stripped = line.strip()
+        if stripped.lower().startswith(_REGISTER_DIRECTIVE_PREFIX):
+            value = stripped[len(_REGISTER_DIRECTIVE_PREFIX):].strip()
+            return value or DEFAULT_REGISTER_RELATIVE_PATH
+    return DEFAULT_REGISTER_RELATIVE_PATH
 
 
 def load_register_index_at_revision(repo_root: Path, revision: str, register_relative: str) -> RegisterIndex:
@@ -568,14 +602,23 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
 
     resolved_repo_root = discover_repo_root(repo_root_arg)
     register_root = discover_register_root(resolved_repo_root)
-    register_relative = str(register_root.relative_to(resolved_repo_root))
+    head_register_relative = str(register_root.relative_to(resolved_repo_root))
 
     merge_base = resolve_revisions(resolved_repo_root, base_ref, candidate_head)
     resolved_candidate_head = _resolve(resolved_repo_root, candidate_head)
     if resolved_candidate_head is None:
         raise RevisionError(f"candidate_head '{candidate_head}' does not resolve in this repository")
 
-    head_index = load_register_index_at_revision(resolved_repo_root, resolved_candidate_head, register_relative)
+    # The register's own location (`knowledge/README.md`'s `register:`
+    # directive) is resolved independently at merge_base -- reusing
+    # candidate_head's own location for both would silently return an
+    # empty base register whenever a candidate PR also relocates the
+    # register, making a genuinely removed claim invisible to the
+    # obligation diff below. Found by native Codex review of PR #12,
+    # commit 625054b, with a real fixture.
+    base_register_relative = resolve_register_relative_at_revision(resolved_repo_root, merge_base)
+
+    head_index = load_register_index_at_revision(resolved_repo_root, resolved_candidate_head, head_register_relative)
     integrity_findings: list[dict] = []
     integrity_findings.extend(integrity.check_malformed_records(head_index))
     integrity_findings.extend(integrity.check_source_revisions(head_index))
@@ -585,7 +628,7 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
         integrity.check_unresolved_references(head_index, resolved_repo_root, resolved_candidate_head)
     )
 
-    base_index = load_register_index_at_revision(resolved_repo_root, merge_base, register_relative)
+    base_index = load_register_index_at_revision(resolved_repo_root, merge_base, base_register_relative)
     base_register = base_index.records
     head_register = head_index.records
 
@@ -667,9 +710,25 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
     for change in detect_upstream_changes(base_register, head_register):
         project = change["path"].partition(":")[2]
         for claim_id, native in sorted(head_register.items()):
-            current_target = (native.get("upstream") or {}).get("compatibility_target")
             if (native.get("upstream") or {}).get("project") != project:
                 continue
+            # A claim is party to THIS transition only if its own
+            # base_register value is ALSO this transition's own base --
+            # not merely "its current value happens to equal this
+            # transition's base or head." Without this, two claims for
+            # the same project undergoing two *different* transitions
+            # in one comparison (A: 1->2, B: 2->3) would cross-match: A's
+            # own current value (2) coincidentally equals B's
+            # transition's base, wrongly flagging A for a transition it
+            # never underwent, with no way for A's own (1->2) disposition
+            # to cover a (2->3) obligation it was never reviewed against.
+            # Found by native Codex review of PR #12, commit 625054b,
+            # with exactly this two-claim fixture.
+            own_base_native = base_register.get(claim_id)
+            own_base_target = (own_base_native.get("upstream") or {}).get("compatibility_target") if own_base_native else None
+            if own_base_target != change["base"]:
+                continue
+            current_target = (native.get("upstream") or {}).get("compatibility_target")
             if current_target not in (change["base"], change["head"]):
                 continue
             disposition = dispositions.get(claim_id)
@@ -713,7 +772,7 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
         obligation_findings.append(finding)
 
     obligation_findings.extend(
-        check_identity_changes(resolved_repo_root, merge_base, resolved_candidate_head, register_relative)
+        check_identity_changes(resolved_repo_root, merge_base, resolved_candidate_head, head_register_relative)
     )
 
     return DriftReport(

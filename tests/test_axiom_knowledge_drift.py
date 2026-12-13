@@ -142,6 +142,31 @@ class UpstreamBumpTests(DriftTestCase):
         report = drift.run_check_drift(str(self.repo), mid, "HEAD")
         self.assertTrue(any(f.get("claim_id") == "LK-D-008" for f in report.obligation_findings))
 
+    def test_two_claims_same_project_different_transitions_each_dispositioned_separately(self):
+        """Codex finding, PR #12 commit 625054b: claim A (1.52.3->1.52.4)
+        and claim B (1.52.4->1.52.5), same project, each with a
+        disposition covering only its OWN transition, must both pass --
+        matching by current value alone would wrongly cross-attribute
+        A's post-bump value (1.52.4) to B's transition's own base."""
+        sup.write_claim(self.repo, "LK-D-008b", implementation=[], tests=[], compatibility_target="1.52.3")
+        sup.write_claim(self.repo, "LK-D-008c", implementation=[], tests=[], compatibility_target="1.52.4")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_claim(self.repo, "LK-D-008b", implementation=[], tests=[], compatibility_target="1.52.4", commit=True)
+        sup.write_claim(self.repo, "LK-D-008c", implementation=[], tests=[], compatibility_target="1.52.5", commit=True)
+        sup.write_disposition(
+            self.repo, "LK-D-008b",
+            acknowledged_upstream_transition={"from": "1.52.3", "to": "1.52.4"},
+        )
+        sup.write_disposition(
+            self.repo, "LK-D-008c",
+            acknowledged_upstream_transition={"from": "1.52.4", "to": "1.52.5"},
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertEqual(
+            [f for f in report.obligation_findings if f.get("claim_id") in ("LK-D-008b", "LK-D-008c")], [],
+            report.obligation_findings,
+        )
+
 
 class WaiverAndMalformedDispositionTests(DriftTestCase):
     def test_explicit_waiver_passes_visibly(self):
@@ -444,6 +469,33 @@ class ObligationDiffTests(DriftTestCase):
         sup.write_claim(self.repo, "LK-D-029", implementation=[], tests=[], filename="LK-D-028", commit=True)
         report = drift.run_check_drift(str(self.repo), base, "HEAD")
         self.assertTrue(any(f.get("check") == "identity_changed" for f in report.obligation_findings))
+
+    def test_register_relocation_does_not_hide_a_removed_claim(self):
+        """Codex finding, PR #12 commit 625054b: resolving the register
+        location once from candidate_head's own knowledge/README.md and
+        reusing it for the merge_base snapshot silently returns an empty
+        base register whenever the candidate also relocates the
+        register -- making a genuinely removed claim invisible to the
+        obligation diff. The base-side register location must be
+        resolved independently, at merge_base itself."""
+        sup.write_claim(self.repo, "LK-D-040", implementation=[], tests=[])
+        base = sup.git_rev_parse(self.repo, "HEAD")
+
+        old_dir = self.repo / sup.DEFAULT_REGISTER_RELATIVE
+        for old_file in old_dir.glob("*.yaml"):
+            old_file.unlink()
+        new_relative = "dev-docs/compat-register-v2"
+        sup.write_claim(self.repo, "LK-D-041", register_relative=new_relative, implementation=[], tests=[], commit=False)
+        readme_path = self.repo / "knowledge" / "README.md"
+        readme_path.write_text(f"# Knowledge marker\nregister: {new_relative}\n", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "relocate register, dropping LK-D-040")
+
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(
+            any(f.get("check") == "removed_claim" and f.get("claim_id") == "LK-D-040" for f in report.obligation_findings),
+            report.obligation_findings,
+        )
 
 
 class CandidateHeadIsRevisionAwareTests(DriftTestCase):
