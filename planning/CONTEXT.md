@@ -156,18 +156,19 @@ dependency or the project's purpose.
 sets the accepted Phase 2/3 direction. This roadmap refinement changes
 **sequencing and proposed scope, not the accepted architectural decision**.
 
-**Next action:** this round's planning PR proposes a protected-oracle
-roadmap refinement (candidate Stage 2.4a, candidate Stage 2.6
-ShinyLab adoption) and an implementation-ready Stage 2.3 plan for
-owner review. **None of this is self-authorising.** The owner must
-separately decide: (1) whether to merge this planning PR; (2) whether
-to adopt the proposed roadmap refinement as the accepted sequencing;
-(3) whether to authorise Stage 2.3 BUILD; (4) whether any protected-
-oracle governance or infrastructure change proceeds. **Phase 2 itself
-is not marked Completed. Stage 2.3 remains unauthorised and
-unstarted** — an implementation-ready plan now exists
-(`planning/phase-02-stage-2.3-implementation-plan.md`) but requires
-independent review and explicit approval before BUILD starts, per
-`AGENTS.md` §2/§11, the same gate every prior Phase 2 stage used.
-**No new stage has been marked Completed, implemented or merged by
-this round.**
+**Next action:** the owner has since (`planning/prompts/011-...md`,
+`012-...md`, both 2026-12-13) adopted the protected-oracle roadmap
+refinement (candidate Stage 2.4a, candidate Stage 2.6 ShinyLab
+adoption, both still subject to their own future focused plans/
+feasibility, not implemented by this adoption), authorised merging
+the planning PR once ready, and authorised commencing Stage 2.3
+Implementation PR A. **Phase 2 itself is not marked Completed. Stage
+2.3 is In progress, not Completed** — BUILD has been authorised but
+is not the same as the stage being demonstrated or confirmed; Stage
+2.3 is marked Completed only after independent acceptance-criteria
+demonstration and explicit owner confirmation, per
+`docs/development-lifecycle.md`'s phase-acceptance procedure, unchanged.
+Implementation PR A itself requires its own independent review and
+Codex clearance before any merge decision, and merging it still
+requires a **separate** explicit owner approval, not granted by this
+authorisation to commence it.

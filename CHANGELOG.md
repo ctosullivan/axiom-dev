@@ -1329,3 +1329,13 @@ round.
   accepted, bounded limitation rather than left unstated.
 
 Not yet re-reviewed this round.
+
+## Roadmap refinement adopted; Stage 2.3 BUILD authorised (2026-12-13)
+
+Per `planning/prompts/011-...md` and `012-...md`: `planning/ROADMAP.md`'s
+Stage 2.4a row and Stage 2.6 row updated from "proposed" to "adopted
+by owner decision" (sequencing only — neither implemented, neither
+self-authorising for its own eventual BUILD). Stage 2.3's row updated
+to "BUILD authorised... In progress." `planning/CONTEXT.md` updated
+to match. Phase 2 remains not marked Completed; Stage 2.3 remains not
+marked Completed.
