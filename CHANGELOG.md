@@ -1468,3 +1468,40 @@ silently passed. Fixed to require a string explicitly.
 Contract updated (clause 10 corrected to state what the code actually
 does now, plus a new clause 15 naming the explicit working-tree
 guard) rather than left overclaiming. 251/251 tests pass.
+
+## PR A corrective round: native Codex review, commit 5bdfc89 (2026-12-13)
+
+Four findings, all confirmed real:
+
+- Codex independently found the same `_ls_register_files` recursive-
+  listing bug the Level 2 independent review's fix had already
+  corrected (both reviews converged on it) -- already fixed by this
+  point, no further action needed.
+- **A disposition with `disposition: rejected`, or no `disposition`
+  field at all, passed the blob-hash check and silently cleared the
+  obligation it should have left open** -- `_disposition_is_malformed`
+  checked `reviewed_by`/`reviewed_date`/`claim_id` but never the
+  `disposition` field's own value. Fixed: only `acknowledged`/`waived`
+  can ever clear a finding; `waived` additionally requires a non-empty
+  `waiver_scope`, per SS7.3.
+- **A sidecar with no `claim_id` (or invalid YAML, or not a mapping)
+  was silently discarded**, invisible to every later check since
+  nothing keys a claim_id-less entry. Fixed: `_load_dispositions` now
+  returns `(dispositions, malformed_findings)`, reporting every
+  unreadable sidecar by file path.
+- **A waiver that cleared a finding left no trace in the report** --
+  contract clause 12/AC27 require a waiver to remain explicitly
+  visible, not indistinguishable from an ordinary pass. Fixed: a new
+  `applied_waivers` field on `DriftReport`, populated at all three
+  sites a disposition can cover a finding (`impacted()` findings,
+  upstream-bump, and the obligation diff's `removed_dependency`
+  check). The existing AC27 test itself was also found to assert
+  nothing meaningful -- it exercised an `added` change (`impacted()`
+  never flags one), so it passed with zero findings to waive in the
+  first place, not because the waiver mechanism worked. Rewritten to
+  use a real modification, with two new tests added for the
+  missing-`waiver_scope` and invalid-status cases, plus one for the
+  orphaned-sidecar case.
+
+Contract clause 12 corrected to match. 254/254 tests pass. Codex
+review requested again on the new head.

@@ -145,18 +145,63 @@ class UpstreamBumpTests(DriftTestCase):
 
 class WaiverAndMalformedDispositionTests(DriftTestCase):
     def test_explicit_waiver_passes_visibly(self):
-        """AC27."""
+        """AC27: an actual modification (not an 'added' change, which
+        impacted() never flags on its own -- the prior version of this
+        test passed trivially with nothing to waive at all, found by
+        native Codex review of PR #12, commit 5bdfc89) is waived, and
+        the waiver itself is visible in the report, not just a silent
+        clean exit."""
         sup.write_claim(self.repo, "LK-D-009", implementation=["pkg/mod.py:func"], tests=[])
-        before_blob = None
         _commit_file(self.repo, "pkg/mod.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/mod.py")
+        _commit_file(self.repo, "pkg/mod.py", "def func(): return 1\n")
         head = sup.git_rev_parse(self.repo, "HEAD")
         after_blob = sup.git_blob(self.repo, head, "pkg/mod.py")
         sup.write_disposition(
-            self.repo, "LK-D-009", disposition="waived",
+            self.repo, "LK-D-009", disposition="waived", waiver_scope="reviewed trivial return-value change",
             acknowledged_paths=[{"path": "pkg/mod.py", "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob}],
         )
-        report = self.run_drift()
-        self.assertFalse(report.has_findings)
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertFalse(report.has_findings, report.obligation_findings)
+        self.assertEqual(len(report.applied_waivers), 1)
+        self.assertEqual(report.applied_waivers[0]["claim_id"], "LK-D-009")
+        self.assertEqual(report.applied_waivers[0]["waiver_scope"], "reviewed trivial return-value change")
+
+    def test_waiver_missing_scope_is_malformed_and_does_not_clear(self):
+        """SS7.3: waiver_scope is required for disposition: waived."""
+        sup.write_claim(self.repo, "LK-D-009b", implementation=["pkg/mod2.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/mod2.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/mod2.py")
+        _commit_file(self.repo, "pkg/mod2.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        after_blob = sup.git_blob(self.repo, head, "pkg/mod2.py")
+        sup.write_disposition(
+            self.repo, "LK-D-009b", disposition="waived", waiver_scope=None,
+            acknowledged_paths=[{"path": "pkg/mod2.py", "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob}],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("check") == "malformed_disposition" and f.get("claim_id") == "LK-D-009b" for f in report.obligation_findings))
+        self.assertEqual(report.applied_waivers, [])
+
+    def test_disposition_with_invalid_status_does_not_clear(self):
+        """Codex finding, PR #12 commit 5bdfc89: disposition: rejected
+        (or any value other than acknowledged/waived) must not clear a
+        finding merely because its blob hashes match."""
+        sup.write_claim(self.repo, "LK-D-009c", implementation=["pkg/mod3.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/mod3.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/mod3.py")
+        _commit_file(self.repo, "pkg/mod3.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        after_blob = sup.git_blob(self.repo, head, "pkg/mod3.py")
+        sup.write_disposition(
+            self.repo, "LK-D-009c", disposition="rejected",
+            acknowledged_paths=[{"path": "pkg/mod3.py", "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob}],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("claim_id") == "LK-D-009c" for f in report.obligation_findings))
 
     def test_malformed_disposition_fails(self):
         """AC28, sub-case 1."""
@@ -164,6 +209,21 @@ class WaiverAndMalformedDispositionTests(DriftTestCase):
         sup.write_disposition(self.repo, "LK-D-010", reviewed_by=None)
         report = self.run_drift()
         self.assertTrue(any(f.get("check") == "malformed_disposition" for f in report.obligation_findings))
+
+    def test_disposition_file_with_no_claim_id_reported_not_silently_dropped(self):
+        """Codex finding, PR #12 commit 5bdfc89: a sidecar with no
+        claim_id must itself be reported, not silently excluded from
+        every later check (which can only key off a claim_id it never
+        has)."""
+        directory = self.repo / "knowledge" / "impact-dispositions"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "orphan.yaml").write_text("reviewed_by: someone\nreviewed_date: 2026-12-13\n", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "add orphan disposition with no claim_id")
+        report = self.run_drift()
+        self.assertTrue(
+            any(f.get("check") == "malformed_disposition" and "orphan.yaml" in str(f.get("path", "")) for f in report.obligation_findings)
+        )
 
     def test_unresolvable_revision_exits_with_revision_error(self):
         """AC28, sub-case 2."""

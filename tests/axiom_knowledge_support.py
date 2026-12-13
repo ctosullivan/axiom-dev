@@ -167,12 +167,17 @@ def write_disposition(
     disposition: str = "acknowledged",
     acknowledged_paths: list | None = None,
     acknowledged_upstream_transition: dict | None = None,
+    waiver_scope: str | None = "reviewed and explicitly waived for this fixture",
     commit: bool = True,
 ) -> Path:
     """Write one `knowledge/impact-dispositions/<claim_id>.yaml` sidecar,
     per `planning/phase-02-stage-2.3-implementation-plan.md` SS7.3's
     content-hash binding rule -- `acknowledged_paths` entries carry real
-    Git blob hashes (`git rev-parse <rev>:<path>`), never commit SHAs."""
+    Git blob hashes (`git rev-parse <rev>:<path>`), never commit SHAs.
+    `waiver_scope` defaults to a non-empty placeholder so a caller
+    testing `disposition="waived"` without otherwise caring about this
+    field doesn't accidentally also exercise the "missing waiver_scope"
+    malformed case; pass `waiver_scope=None` explicitly to test that."""
     record: dict = {"claim_id": claim_id, "disposition": disposition}
     if reviewed_by is not None:
         record["reviewed_by"] = reviewed_by
@@ -182,6 +187,8 @@ def write_disposition(
         record["acknowledged_paths"] = acknowledged_paths
     if acknowledged_upstream_transition is not None:
         record["acknowledged_upstream_transition"] = acknowledged_upstream_transition
+    if disposition == "waived" and waiver_scope is not None:
+        record["waiver_scope"] = waiver_scope
 
     directory = repo_root / "knowledge" / "impact-dispositions"
     directory.mkdir(parents=True, exist_ok=True)

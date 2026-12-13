@@ -45,6 +45,7 @@ class DriftReport:
     candidate_head: str | None = None
     integrity_findings: list[dict] = field(default_factory=list)
     obligation_findings: list[dict] = field(default_factory=list)
+    applied_waivers: list[dict] = field(default_factory=list)
     error: str | None = None
 
     @property
@@ -58,6 +59,11 @@ class DriftReport:
             "candidate_head": self.candidate_head,
             "integrity_findings": self.integrity_findings,
             "obligation_findings": self.obligation_findings,
+            # SS7.3/AC27: a waiver that cleared a finding is still
+            # named explicitly here -- never indistinguishable from an
+            # ordinary pass with nothing to report at all (found by
+            # native Codex review of PR #12, commit 5bdfc89).
+            "applied_waivers": self.applied_waivers,
         }
 
 
@@ -381,19 +387,44 @@ def _git_blob(repo_root: Path, revision: str, path: str) -> str | None:
     return result.stdout.strip()
 
 
-def _load_dispositions(repo_root: Path) -> dict[str, dict]:
+_VALID_DISPOSITION_STATUSES = ("acknowledged", "waived")
+
+
+def _load_dispositions(repo_root: Path) -> tuple[dict[str, dict], list[dict]]:
+    """Returns `(dispositions, malformed_findings)`. **A sidecar that
+    fails to load at all -- invalid YAML, not a mapping, or missing/
+    non-string `claim_id` -- is reported as its own `malformed_disposition`
+    finding here, by filename, rather than silently discarded** (found
+    by native Codex review of PR #12, commit 5bdfc89: the prior version
+    `continue`d past these cases with no record anywhere, so a sidecar
+    with no `claim_id` at all was invisible to the later per-claim
+    malformed check, which can only report a disposition it actually
+    has a claim_id key for)."""
     directory = repo_root / DISPOSITIONS_SUBDIR
     dispositions: dict[str, dict] = {}
+    malformed: list[dict] = []
     if not directory.is_dir():
-        return dispositions
+        return dispositions, malformed
     for path in sorted(directory.glob("*.yaml")):
         try:
             raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except yaml.YAMLError:
+        except yaml.YAMLError as exc:
+            malformed.append(
+                {"check": "malformed_disposition", "path": str(path), "reason": f"invalid YAML ({exc})"}
+            )
             continue
-        if isinstance(raw, dict) and isinstance(raw.get("claim_id"), str):
-            dispositions[raw["claim_id"]] = raw
-    return dispositions
+        if not isinstance(raw, dict):
+            malformed.append(
+                {"check": "malformed_disposition", "path": str(path), "reason": "does not parse to a mapping"}
+            )
+            continue
+        if not isinstance(raw.get("claim_id"), str) or not raw["claim_id"]:
+            malformed.append(
+                {"check": "malformed_disposition", "path": str(path), "reason": "missing or invalid 'claim_id' field"}
+            )
+            continue
+        dispositions[raw["claim_id"]] = raw
+    return dispositions, malformed
 
 
 def _disposition_is_malformed(disposition: dict) -> bool:
@@ -401,7 +432,23 @@ def _disposition_is_malformed(disposition: dict) -> bool:
         return True
     if disposition.get("claim_id") is None:
         return True
+    # SS7.3: the only two valid `disposition` values are `acknowledged`
+    # and `waived`; anything else (missing, `rejected`, a typo) must
+    # not be able to clear a finding merely because its blob hashes
+    # happen to match -- found by native Codex review of PR #12,
+    # commit 5bdfc89 ("a sidecar with disposition: rejected -- or no
+    # disposition field at all -- passes this check and clears the
+    # obligation").
+    status = disposition.get("disposition")
+    if status not in _VALID_DISPOSITION_STATUSES:
+        return True
+    if status == "waived" and not disposition.get("waiver_scope"):
+        return True
     return False
+
+
+def _disposition_is_waiver(disposition: dict) -> bool:
+    return disposition.get("disposition") == "waived"
 
 
 def _disposition_covers_path(
@@ -487,8 +534,8 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
             "candidate_head explicitly before invoking check-drift"
         )
 
-    dispositions = _load_dispositions(resolved_repo_root)
-    obligation_findings: list[dict] = []
+    dispositions, obligation_findings = _load_dispositions(resolved_repo_root)
+    applied_waivers: list[dict] = []
 
     for claim_id, disposition in list(dispositions.items()):
         if _disposition_is_malformed(disposition):
@@ -496,7 +543,11 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
                 {
                     "check": "malformed_disposition",
                     "claim_id": claim_id,
-                    "reason": "disposition missing reviewed_by/reviewed_date or claim_id",
+                    "reason": (
+                        "disposition missing reviewed_by/reviewed_date/claim_id, "
+                        "has a disposition status other than acknowledged/waived, "
+                        "or is waived with no waiver_scope"
+                    ),
                 }
             )
 
@@ -524,6 +575,8 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
                     break
         if not covered:
             obligation_findings.append({**report, "disposition": "unresolved"})
+        elif _disposition_is_waiver(disposition):
+            applied_waivers.append({**report, "waiver_scope": disposition.get("waiver_scope")})
 
     # SS7.2's own direct compatibility_target diff -- deliberately NOT
     # routed through `api.impacted()`'s upstream case, whose own settled
@@ -548,6 +601,14 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
                 and not _disposition_is_malformed(disposition)
                 and _disposition_covers_upstream(disposition, change["base"], change["head"])
             ):
+                if _disposition_is_waiver(disposition):
+                    applied_waivers.append(
+                        {
+                            "claim_id": claim_id,
+                            "reference": {"field": "upstream", "value": f"upstream:{project}"},
+                            "waiver_scope": disposition.get("waiver_scope"),
+                        }
+                    )
                 continue
             reason = (
                 f"upstream revision changed from {change['base']} to {change['head']}, claim not yet re-pinned"
@@ -569,6 +630,8 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
         disposition = dispositions.get(claim_id)
         if finding["check"] == "removed_dependency" and disposition is not None and not _disposition_is_malformed(disposition):
             if _disposition_covers_path(disposition, finding["path"], resolved_repo_root, merge_base, resolved_candidate_head):
+                if _disposition_is_waiver(disposition):
+                    applied_waivers.append({**finding, "waiver_scope": disposition.get("waiver_scope")})
                 continue
         obligation_findings.append(finding)
 
@@ -582,4 +645,5 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
         candidate_head=resolved_candidate_head,
         integrity_findings=integrity_findings,
         obligation_findings=obligation_findings,
+        applied_waivers=applied_waivers,
     )

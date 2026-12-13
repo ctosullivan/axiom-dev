@@ -158,12 +158,30 @@ without redesign:
       disposition for one transition never covers a different,
       later, or reversed one, even if it coincidentally ends at the
       same value.
-    - A disposition missing `reviewed_by`/`reviewed_date`/`claim_id`
-      is itself a `malformed_disposition` finding.
+    - A disposition missing `reviewed_by`/`reviewed_date`/`claim_id`,
+      **or whose `disposition` field is anything other than
+      `acknowledged`/`waived`** (missing, `rejected`, or any other
+      value), **or that is `waived` with no `waiver_scope`**, is itself
+      a `malformed_disposition` finding and **cannot clear any finding
+      regardless of whether its blob hashes match** — found necessary
+      by native Codex review of PR #12 (commit `5bdfc89`): a sidecar
+      with `disposition: rejected`, or no `disposition` field at all,
+      previously passed the blob-hash check and silently cleared the
+      obligation it should have left open.
+    - **A sidecar that fails to load at all** (invalid YAML, not a
+      mapping, or missing/non-string `claim_id`) is itself a
+      `malformed_disposition` finding, named by file path — also found
+      by the same review round: these cases were previously discarded
+      silently before ever reaching the per-claim check above, which
+      can only report a disposition it has a `claim_id` key for.
     - `disposition: waived` is treated as covering the finding
-      identically to `acknowledged`, but the JSON report names it
-      explicitly — a waiver is visible, not indistinguishable from an
-      ordinary pass.
+      identically to `acknowledged`, and the JSON report's
+      `applied_waivers` list names every finding a waiver actually
+      cleared, with its `waiver_scope` — a waiver is visible, never
+      indistinguishable from an ordinary pass with nothing to report
+      (also a Codex finding on the same commit: the first version
+      discarded a cleared finding with no trace of the waiver
+      anywhere in the report).
 13. **The base-vs-head obligation diff** (`obligation_diff` +
     `check_identity_changes`), independent of whether `path` itself
     appears in the change set at all:
