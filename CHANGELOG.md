@@ -1273,3 +1273,42 @@ independently-confirmed defect.
 
 This is this PR's fifth corrective round. Each round has fixed a real,
 independently-confirmed defect.
+
+## Final corrective amendment: 5 further findings, Git-reproduced (2026-12-13)
+
+Per `planning/prompts/011-stage-2.3-final-corrective-amendment-and-implementation.md`,
+disclosed as open item 6 of the prior round plus four related owner
+findings, all reproduced with real disposable Git repositories before
+being fixed:
+
+- Disposition bindings now use Git blob (content) hashes, not commit
+  identity — confirmed a real squash merge preserves blob hashes while
+  changing every touched file's last-touch commit SHA. Binds both
+  before/after content per path and the exact upstream `from`/`to`
+  pair, so a different transition landing on the same final content,
+  or a reversed/repeated version bump, is not wrongly covered by an
+  old disposition. AC24/AC25 corrected; AC38–AC41 added.
+- `check-drift` now compares against the actual `git merge-base`, not
+  a literal base SHA — confirmed a divergent base branch previously
+  caused a base-only commit to be wrongly attributed to the candidate.
+  CI checkout now pins the real candidate head explicitly, since a
+  `pull_request` event's default checkout is a different synthetic
+  tree. Flags renamed `--base-ref`/`--candidate-head`. AC37 added.
+- New base-vs-head obligation diff (§7.4) catches a claim or
+  dependency reference removed in the same change that also edits the
+  dependency — invisible to every `candidate_head`-only check
+  previously specified. AC42/AC43 added.
+- New unconditional `check_unresolved_references` (§5.3) — a broken
+  local reference now fails `check-drift` even when no `impacted()`
+  finding happens to exist for the same change set; historical
+  `pinned_at` evidence still validated against its own pin, not
+  current `HEAD`. AC44/AC45 added.
+- Traceability (§3) extended with rows for the merge-base and
+  obligation-preservation requirements, previously unrepresented;
+  the historical-ID-reuse deferral is now a resolved owner decision,
+  not an open question.
+
+This is this PR's sixth corrective round overall, and the first
+authorised to also resolve the historical-ID-reuse deferral and adopt
+the roadmap refinement. Not yet merged; not yet re-reviewed this
+round.
