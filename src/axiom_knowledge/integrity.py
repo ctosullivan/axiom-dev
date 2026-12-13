@@ -1,0 +1,238 @@
+"""Whole-register mechanical integrity checks.
+
+Implements `planning/phase-02-stage-2.3-implementation-plan.md` SS5: each
+function here operates on a `RegisterIndex` *as a whole* (cross-record
+checks), which is why these live in their own module rather than
+`native_adapter.py`, where every existing function examines one record at
+a time. Every function returns a list of plain-dict diagnostics -- never
+raises for an integrity violation -- so a caller (the `check-drift` CLI,
+`cli.py`) can collect every finding across every check before deciding
+whether to fail closed, rather than stopping at the first one.
+
+None of these functions write to the register, infer semantic truth, or
+promote a claim's `derived.status` -- they report mechanical facts about
+the record set as it stands at one revision (or, for SS5.5.1's
+normalisation, about one reference string), nothing more.
+"""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from .native_adapter import RegisterIndex, extract_dependency_paths
+
+_LEGITIMATELY_EMPTY_KINDS = ("unsupported", "unexplained_mismatch")
+
+
+def check_malformed_records(index: RegisterIndex) -> list[dict]:
+    """SS5.0: expose `load_register`'s own `malformed_by_stem` as a named,
+    independently callable integrity check, not only a side effect
+    `get_native` partially surfaces for a direct lookup."""
+    return [
+        {
+            "check": "malformed_record",
+            "stem": stem,
+            "reason": reason,
+        }
+        for stem, reason in sorted(index.malformed_by_stem.items())
+    ]
+
+
+def check_duplicate_ids(index: RegisterIndex) -> list[dict]:
+    """SS5.1: expose `load_register`'s own `duplicate_ids` as a named,
+    independently callable integrity check -- not a new scan."""
+    return [
+        {
+            "check": "duplicate_id",
+            "claim_id": claim_id,
+            "paths": sorted(paths),
+        }
+        for claim_id, paths in sorted(index.duplicate_ids.items())
+    ]
+
+
+def check_source_revisions(index: RegisterIndex) -> list[dict]:
+    """SS5.4: `upstream.compatibility_target` must be present and not the
+    literal string "latest" for any record not `kind: unexplained_mismatch`
+    (and not `kind: unsupported`, which `dev-docs/compat-register/schema.md`
+    also permits to describe something not yet built with nothing further
+    to pin -- both kinds share the "legitimately absent" exemption SS5.0's
+    own placement table already applies to implementation[]/tests[])."""
+    findings: list[dict] = []
+    for claim_id, native in sorted(index.records.items()):
+        kind = native.get("kind")
+        if kind in _LEGITIMATELY_EMPTY_KINDS:
+            continue
+        target = (native.get("upstream") or {}).get("compatibility_target")
+        if not target or target == "latest":
+            findings.append(
+                {
+                    "check": "source_revision",
+                    "claim_id": claim_id,
+                    "reason": (
+                        f"upstream.compatibility_target is "
+                        f"{'missing' if not target else 'the literal string latest'}"
+                    ),
+                }
+            )
+    return findings
+
+
+def check_dangling_relationships(index: RegisterIndex) -> list[dict]:
+    """SS5.2: `resolved_into`/`resolves` scanned in both directions, plus
+    explicit `related:` links checked for existence only (no reciprocal
+    requirement -- `related` is an explicit, one-directional annotation,
+    design SS4, not a supersession pair)."""
+    findings: list[dict] = []
+    records = index.records
+
+    for claim_id, native in sorted(records.items()):
+        resolved_into = native.get("resolved_into")
+        if resolved_into:
+            target = records.get(resolved_into)
+            if target is None:
+                findings.append(
+                    {
+                        "check": "dangling_relationship",
+                        "direction": "resolved_into",
+                        "claim_id": claim_id,
+                        "target": resolved_into,
+                        "reason": f"resolved_into target '{resolved_into}' does not exist",
+                    }
+                )
+            elif target.get("resolves") != claim_id:
+                findings.append(
+                    {
+                        "check": "dangling_relationship",
+                        "direction": "resolved_into",
+                        "claim_id": claim_id,
+                        "target": resolved_into,
+                        "reason": (
+                            f"'{resolved_into}' exists but its own resolves field "
+                            f"does not name '{claim_id}' back"
+                        ),
+                    }
+                )
+
+        resolves = native.get("resolves")
+        if resolves:
+            target = records.get(resolves)
+            if target is None:
+                findings.append(
+                    {
+                        "check": "dangling_relationship",
+                        "direction": "resolves",
+                        "claim_id": claim_id,
+                        "target": resolves,
+                        "reason": f"resolves target '{resolves}' does not exist",
+                    }
+                )
+            elif target.get("resolved_into") != claim_id:
+                findings.append(
+                    {
+                        "check": "dangling_relationship",
+                        "direction": "resolves",
+                        "claim_id": claim_id,
+                        "target": resolves,
+                        "reason": (
+                            f"'{resolves}' exists but its own resolved_into field "
+                            f"does not name '{claim_id}' back"
+                        ),
+                    }
+                )
+
+        for related_id in native.get("related") or []:
+            if not isinstance(related_id, str):
+                continue
+            if related_id not in records:
+                findings.append(
+                    {
+                        "check": "dangling_relationship",
+                        "direction": "related",
+                        "claim_id": claim_id,
+                        "target": related_id,
+                        "reason": f"related target '{related_id}' does not exist",
+                    }
+                )
+
+    return findings
+
+
+def _git_path_exists_at_revision(repo_root: Path, revision: str, path: str) -> bool:
+    """True if `path` exists in the tree at `revision` -- a revision-aware
+    read (`git cat-file -e <rev>:<path>`), never a bare filesystem check,
+    so a historical `pinned_at` reference can be validated against its own
+    stated revision rather than whatever happens to be checked out."""
+    try:
+        result = subprocess.run(
+            ["git", "cat-file", "-e", f"{revision}:{path}"],
+            cwd=repo_root,
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def check_unresolved_references(
+    index: RegisterIndex, repo_root: Path, consumer_revision: str
+) -> list[dict]:
+    """SS5.3, made unconditional this stage: a local reference that fails
+    both the structured shape (SS3f) and SS5.5.1's normalisation fallback,
+    OR whose resolved path does not exist at the relevant revision, is a
+    mechanical integrity failure -- independent of whether `api.impacted()`
+    separately flags anything for the same change set.
+
+    Uses `native_adapter.extract_dependency_paths` -- the **same**
+    extraction `api.impacted()` and the drift gate's own obligation diff
+    use -- so a reference that resolves for one purpose resolves
+    identically for all of them; a second, divergent extraction here could
+    silently produce a different, incorrect answer than the rest of the
+    system agrees on.
+
+    Revision selection per reference, per SS5.3's own rule: an
+    `implementation[]`/`tests[]` entry, or an `evidence[].ref` with no
+    `pinned_at`, is checked against `consumer_revision`; an `evidence[].ref`
+    **with** an explicit `pinned_at` is checked against that revision
+    instead.
+    """
+    findings: list[dict] = []
+
+    for claim_id, native in sorted(index.records.items()):
+        resolved = extract_dependency_paths(native)
+        resolved_fields = {(r["field"], r["value"]) for r in resolved}
+
+        # Entries that extract_dependency_paths silently omitted (no path
+        # at all, under either the structured shape or the SS5.5.1
+        # fallback) are unresolved references in their own right.
+        for entry in native.get("implementation") or []:
+            if ("implementation", entry) not in resolved_fields:
+                findings.append(_unresolved("implementation", entry, claim_id,
+                                             "does not parse into a path, even under the SS5.5.1 fallback"))
+        for entry in native.get("tests") or []:
+            if ("tests", entry) not in resolved_fields:
+                findings.append(_unresolved("tests", entry, claim_id,
+                                             "does not parse into a path, even under the SS5.5.1 fallback"))
+
+        for dep in resolved:
+            revision = dep["pinned_at"] if dep["pinned_at"] else consumer_revision
+            if not _git_path_exists_at_revision(repo_root, revision, dep["path"]):
+                findings.append(
+                    _unresolved(
+                        dep["field"], dep["value"], claim_id,
+                        f"resolved path '{dep['path']}' does not exist at revision '{revision}'",
+                    )
+                )
+
+    return findings
+
+
+def _unresolved(field_name: str, value, claim_id: str, reason: str) -> dict:
+    return {
+        "check": "unresolved_reference",
+        "claim_id": claim_id,
+        "field": field_name,
+        "value": value,
+        "reason": reason,
+    }

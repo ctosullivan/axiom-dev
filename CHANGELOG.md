@@ -1360,3 +1360,61 @@ marked Completed.
   rename/deletion disposition ambiguity) disclosed explicitly as open
   items for PR A's own contract-first workstream, not fixed this
   round and not silently assumed safe.
+
+## Implementation PR A: Stage 2.3 built (2026-12-13)
+
+Branch `phase-2/stage-2.3-pr-a-integrity-drift`, against merged main
+`3b6ff197`. Full scope from `planning/phase-02-stage-2.3-implementation-plan.md`
+implemented: the axiom-dev#9 precedence fix (`native_adapter.py`),
+whole-register integrity checks (`integrity.py`: malformed records,
+duplicate IDs, source revisions, dangling relationships including
+`related:`, unconditional unresolved-reference enforcement),
+`related()`/`impacted()` (`api.py`), and the `check-drift` consumer
+gate (`drift.py` + CLI subcommand) -- merge-base comparison,
+content-blob-bound disposition/waiver cross-referencing, the
+base-vs-head obligation diff, and a direct `compatibility_target`
+diff independent of `impacted()`'s own narrower exemption. 247 tests
+pass (175 pre-existing/carried + 72 new across
+`test_axiom_knowledge_integrity.py`,
+`test_axiom_knowledge_api_related_impacted.py`,
+`test_axiom_knowledge_drift.py`), the latter using real Git
+repositories including actual `git merge --squash` and `git rebase`,
+not simulated equivalents. New governed contract:
+`contracts/axiom-knowledge-register-integrity.md`.
+
+Two genuine defects found and fixed during BUILD, before any external
+review:
+
+- `drift._load_dispositions` was missing its own `return` statement
+  (would have silently returned `None`, breaking every disposition
+  lookup) -- caught by direct code re-reading, fixed before any test
+  ran against it.
+- The plan's own §7.2 upstream-bump rule, as first implemented, routed
+  every upstream transition through `api.impacted()`'s two-case rule --
+  which correctly implements AC26(a) but deliberately **exempts**
+  AC26(b)'s shape (a claim already re-pinned with no scope manifest at
+  all). Fixed: `check-drift` now evaluates every claim party to an
+  observed transition directly, never relying on `impacted()`'s own,
+  narrower, correct-for-a-different-purpose exemption.
+
+One genuine specification conflict found by direct counterexample,
+fixed by disclosure rather than by silently favouring either side:
+the plan's unconditional "`base_ref` must be an ancestor of
+`candidate_head`" non-fast-forward rejection (AC47) is incompatible
+with ordinary pull-request validation (AC37), where the base branch
+legitimately advances past the fork point and is *never* an ancestor
+of the PR's own head -- confirmed by reproducing AC37's own fixture
+and watching the unconditional rule reject it. `check-drift`'s shared
+`--base-ref`/`--candidate-head` pair carries no signal distinguishing
+a `push` invocation from a `pull_request` one, so the two ACs cannot
+both be satisfied by one rule. Resolved for this PR: the ancestor
+check is not wired into the default path (ordinary PR validation
+works); the detection primitive (`_is_ancestor`) exists and is tested
+directly; closing the gap for real needs an explicit CLI mode flag or
+workflow-level condition, neither added this round. Disclosed in
+`contracts/axiom-knowledge-register-integrity.md`'s own "Non-goals /
+disclosed limitations" section for owner decision -- not silently
+resolved either way, and AC47 is not claimed as satisfied by the
+default CLI path.
+
+Not yet independently reviewed or Codex-reviewed; PR A not yet opened.

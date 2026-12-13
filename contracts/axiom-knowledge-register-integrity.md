@@ -1,0 +1,231 @@
+# Contract: axiom_knowledge register integrity and drift
+
+Status: **Accepted, written alongside Implementation PR A.** The
+authoritative pre-implementation specification for everything this
+contract describes is
+`planning/phase-02-stage-2.3-implementation-plan.md` §5 (identity/
+reference integrity), §6 (`related()`/`impacted()`), §7 (source-drift
+enforcement), §8 (CI integration) — reviewed across approximately nine
+corrective rounds before BUILD was authorised. This contract
+formalises what that plan specifies as the governed artefact
+`AGENTS.md` §7 names ("Required behaviour" → `contracts/`), restated
+here in contract form rather than duplicated prose; where this
+document and the plan disagree, the plan's own review history is the
+record of what changed and why, and this contract should be corrected
+to match it, not the reverse.
+
+## Scope
+
+Covers `src/axiom_knowledge/integrity.py` (whole-register mechanical
+checks), the `related()`/`impacted()` additions to
+`src/axiom_knowledge/api.py`, and `src/axiom_knowledge/drift.py` plus
+the `check-drift` CLI subcommand it backs. Does not cover `get()`/
+`find()`/`task-start`/`task-accepted` (Stage 2.2's own, unchanged
+contract) or the protected-oracle architecture (Stage 2.4a, not yet
+implemented).
+
+## Contract
+
+### A — Whole-register integrity checks (`integrity.py`)
+
+Each function takes a `RegisterIndex` (and, for the last one, a repo
+root and a revision) and returns a list of plain-dict findings; none
+raises for a violation, and none infers semantic correctness or
+promotes `derived.status`.
+
+1. **`check_malformed_records`** exposes `RegisterIndex.malformed_by_stem`
+   as a named check — a file that fails to parse at all is reported
+   even when no other claim in the register is affected by anything.
+2. **`check_duplicate_ids`** exposes `RegisterIndex.duplicate_ids` as a
+   named check.
+3. **`check_source_revisions`** requires `upstream.compatibility_target`
+   present and not the literal string `"latest"`, for every record
+   whose `kind` is not `unsupported` or `unexplained_mismatch` (both
+   legitimately may have nothing yet to pin).
+4. **`check_dangling_relationships`** scans `resolved_into`/`resolves`
+   in both directions (a target that doesn't exist, or that exists but
+   whose own reciprocal field doesn't name the claim back, is a
+   finding either way) and scans every `related:` entry for existence
+   only — `related` is an explicit, one-directional annotation, never
+   required to be reciprocal.
+5. **`check_unresolved_references`** is unconditional, independent of
+   whether any claim is otherwise impacted by a given change set. For
+   every `implementation[]`/`tests[]` entry and every Ledgerkit-local
+   `evidence[].ref` (a leading token starting `ledgerkit/` or
+   `tests/`; anything else is external/narrative and never checked):
+   resolve a path via the structured `<path><sep><qualifier>` shape
+   first, falling back to the leading-token-before-whitespace-or-`(`
+   normalisation only when the structured shape is absent; an entry
+   resolving to no path at all is itself a finding. A resolved path is
+   then checked for existence at `consumer_revision` (via
+   `git cat-file -e`), except an `evidence[]` entry with an explicit
+   `pinned_at`, which is checked against that revision instead.
+
+All five checks reuse `native_adapter.extract_dependency_paths` for
+path extraction — the same function `impacted()` and the drift gate's
+own obligation diff use — by design, so a reference resolves
+identically everywhere it is examined; a second, divergent extraction
+anywhere in this system is a defect in itself; even if it happened to
+be "more correct" in isolation, it is a contract violation of this
+rule.
+
+### B — `related()`/`impacted()` (`api.py`)
+
+Per `planning/phase-02-knowledge-api-design.md` §3f/§4, implemented
+without redesign:
+
+6. **`related(repo_root, claim_id, task_id=None)`** follows only
+   explicit `related`/`resolved_into`/`resolves` links on the record
+   itself — no transitive closure. Raises the same errors `get()`
+   raises for `claim_id` itself. A linked id that no longer exists is
+   returned as `{"id": ..., "dangling": true}`, never silently
+   dropped; an existing linked claim is returned as its own
+   `get()`-shaped result plus `"dangling": false`.
+7. **`impacted(repo_root, changes, task_id=None)`** takes Git-derived
+   change records (`base`, `head`, `path`, `change_type`, optional
+   `old_path`); never recomputes change detection itself. Raises
+   `InvalidChangeSpecError` for a change record missing `base`/`head`,
+   or `change_type: renamed` missing `old_path`. For every other
+   record: `added` never produces a finding; `deleted`/`renamed`/
+   `modified` flag every claim whose extracted dependency path matches
+   (`old_path` for a rename, `path` otherwise), naming the matched
+   `{field, value}` and a reason — never a status change, a worklist
+   only. A `path` of the form `upstream:<project>` with
+   `change_type: modified` applies a two-case rule: a claim still
+   pinned to `base` is always flagged ("not yet re-pinned"); a claim
+   already pinned to `head` is flagged only if a scope manifest exists
+   and its own `source_pin` is not `head` (a re-pinned claim with no
+   manifest, or a current one, is this rule's one genuinely unflagged
+   case — see contract section C for why `check-drift` does not rely
+   on this exemption for its own, stricter purpose).
+
+### C — The `check-drift` gate (`drift.py`, CLI subcommand)
+
+8. **Revision resolution.** `resolve_revisions` resolves `base_ref`/
+   `candidate_head` (failing closed if either doesn't resolve) and
+   returns their **merge-base** — every subsequent diff and snapshot
+   in this module compares against the merge-base, never the literal
+   `base_ref`, so a base branch that has advanced past the fork point
+   is excluded from the candidate's own change set.
+9. **Change records** are built from
+   `git diff --name-status -M <merge_base> <candidate_head>`.
+10. **Historical register snapshots** at `merge_base` and
+    `candidate_head` are read via revision-aware `git show`/`git
+    ls-tree`, never a second working-tree checkout.
+11. Calls, unconditionally and independently of one another's result:
+    checks A.1–A.5 above (against `candidate_head`); `api.impacted()`
+    (against the built change records); a **direct**
+    `compatibility_target` diff across the two snapshots
+    (`detect_upstream_changes`), feeding every claim actually party to
+    an observed transition — both the "not yet re-pinned" and the
+    "already re-pinned" case, **regardless of scope-manifest state** —
+    into its own obligation check; and the base-vs-head obligation
+    diff (rule 13 below).
+
+    **Rule 11's `compatibility_target` check is deliberately stricter
+    than, and not routed through, `impacted()`'s own two-case rule**:
+    `impacted()`'s exemption for an already-re-pinned claim with no
+    manifest (section B, rule 7) is correct for a general API caller,
+    but would let exactly the AC26(b) shape — a claim bumped in the
+    same change set with no independent review at all — pass this
+    gate unreviewed. Every claim actually touched by an observed
+    transition requires a matching disposition here, full stop.
+
+12. **Disposition/waiver cross-referencing**, against
+    `knowledge/impact-dispositions/<claim_id>.yaml`:
+    - A disposition's `acknowledged_paths` entry covers a specific
+      `(claim_id, path)` finding only if its recorded
+      `reviewed_before_blob`/`reviewed_after_blob` match the path's
+      **actual Git blob hashes** (`git rev-parse <rev>:<path>`) at
+      `merge_base`/`candidate_head` — content-bound, not commit-SHA
+      bound, so a squash-merge or rebase that preserves content does
+      not invalidate a disposition filed before the integration, and a
+      further real content change after filing does invalidate it.
+    - `acknowledged_upstream_transition: {from, to}` covers an
+      upstream-bump finding only if both values match the transition
+      the gate's own diff actually observed for that claim — a
+      disposition for one transition never covers a different,
+      later, or reversed one, even if it coincidentally ends at the
+      same value.
+    - A disposition missing `reviewed_by`/`reviewed_date`/`claim_id`
+      is itself a `malformed_disposition` finding.
+    - `disposition: waived` is treated as covering the finding
+      identically to `acknowledged`, but the JSON report names it
+      explicitly — a waiver is visible, not indistinguishable from an
+      ordinary pass.
+13. **The base-vs-head obligation diff** (`obligation_diff` +
+    `check_identity_changes`), independent of whether `path` itself
+    appears in the change set at all:
+    - A `(claim_id, field, path)` dependency pair present at
+      `merge_base` but absent at `candidate_head` is a
+      `removed_dependency` finding, unconditionally — whether or not
+      the dependency's own content also changed in this window (this
+      closes the two-PR evasion: removing a reference in one PR with
+      its target untouched, then editing the target freely in a later
+      PR that never sees both halves together).
+    - A claim present at `merge_base` but entirely absent at
+      `candidate_head` is a `removed_claim` finding — distinct from,
+      and composing with, a correct retirement.
+    - A claim present at `candidate_head` with `resolved_into` set is
+      a legitimate retirement, exempt from the `removed_dependency`
+      check entirely (regardless of whether its own dependency list
+      also happens to be unchanged or cleared) — exempt because its
+      obligation is the retirement itself, not because nothing
+      happened.
+    - A claim's own `id:` field changing between the two revisions for
+      what Git reports as the same path (no rename detected) is an
+      `identity_changed` finding — a condition the ordinary duplicate-
+      ID scan (A.2) cannot see, since nothing is actually duplicated.
+14. **Exit codes** (this subcommand's own convention, distinct from
+    `get`/`find`'s 0/1/2): `0` — ran to completion, no finding at all.
+    `1` — ran to completion, at least one integrity or obligation
+    finding; the JSON report on stdout names every one. `2` — could
+    not run to completion (an unresolvable revision, a malformed
+    change spec, or any other discovery/register failure) — distinct
+    from `1` so a human reading CI output can tell "a real violation"
+    from "the tool itself failed."
+
+## Non-goals / disclosed limitations
+
+- **Push-vs-pull-request non-fast-forward rejection is not wired into
+  the default path.** The plan's own §7.1 specifies rejecting a `push`
+  event whose `before` is not an ancestor of `after` (a force-push).
+  Implementing this as an unconditional rule inside `resolve_revisions`
+  was attempted during BUILD and found, by direct counterexample, to
+  reject every ordinary pull-request-triggered run too — a PR's base
+  branch is essentially never an ancestor of the PR's own head, which
+  is the *normal*, expected case (AC37), not a failure. Since
+  `check-drift`'s shared `--base-ref`/`--candidate-head` pair carries
+  no signal distinguishing a `push` invocation from a `pull_request`
+  one, the two ACs (AC37, AC47) cannot both be satisfied by one
+  unconditional rule. **Resolution taken for this PR:** the ancestor
+  check is **not** applied in `resolve_revisions`'s default path, so
+  ordinary PR validation (the primary use case) works correctly;
+  `drift._is_ancestor` still exists and is directly tested as the
+  detection primitive AC47 needs, but is not wired into the CLI.
+  Closing this gap for real needs either an explicit CLI mode flag or
+  a workflow-level condition restricting the rejection to the `push`
+  trigger specifically — neither added this round. **This is an open
+  question for the owner, not a silent resolution either way.**
+- **Historical ID-reuse detection across disconnected revisions** —
+  comprehensive full-history traversal, as opposed to the
+  within-one-comparison identity check (rule 13's last bullet) —
+  remains explicitly deferred, per the owner's decision recorded in
+  `planning/phase-02-stage-2.3-implementation-plan.md` §5.6.
+- **A `renamed` change's disposition binds identically to a plain
+  deletion's** under the blob-level rule (both see `reviewed_before_blob`
+  set, `reviewed_after_blob` absent for the old path) — named in the
+  plan as an open design question, not resolved differently here.
+- No network access; no semantic judgement of whether a disposition's
+  own stated reasoning is *correct* — only that it is present, well-
+  formed, and bound to the right content.
+
+## Traceability
+
+Full acceptance-criteria table (AC1–AC49) and the complete review
+history (approximately nine corrective rounds) live in
+`planning/phase-02-stage-2.3-implementation-plan.md` §9/§13 — not
+reproduced here. Regression tests: `tests/test_axiom_knowledge_integrity.py`
+(section A), `tests/test_axiom_knowledge_api_related_impacted.py`
+(section B), `tests/test_axiom_knowledge_drift.py` (section C, real
+Git-repo fixtures including actual `git merge --squash`/`git rebase`).

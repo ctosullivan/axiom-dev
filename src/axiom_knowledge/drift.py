@@ -1,0 +1,484 @@
+"""The `check-drift` consumer-validation gate.
+
+Implements `planning/phase-02-stage-2.3-implementation-plan.md` SS7/SS8:
+resolves `base_ref`/`candidate_head` per SS7.1 (merge-base comparison,
+explicit non-fast-forward rejection), runs every unconditional
+integrity check (SS5), runs `api.impacted()` plus the gate's own direct
+`compatibility_target` diff (SS7.2), the base-vs-head obligation diff
+(SS7.4), and cross-references every finding against
+`knowledge/impact-dispositions/<claim-id>.yaml` per SS7.3's content-hash
+binding rule.
+
+Deliberately kept out of `cli.py`, which stays a thin argument-parsing
+wrapper per the existing convention -- this module holds the actual
+drift-gate logic, callable directly by a test without going through a
+subprocess.
+"""
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from . import api
+from .discovery import discover_register_root, discover_repo_root
+from .errors import AxiomKnowledgeError, InvalidChangeSpecError
+from .native_adapter import extract_dependency_paths
+from .scope_manifest import SCOPE_MANIFEST_SUBDIR
+
+DISPOSITIONS_SUBDIR = "knowledge/impact-dispositions"
+
+
+class RevisionError(AxiomKnowledgeError):
+    """`base_ref`/`candidate_head` could not be resolved, or `base_ref` is
+    not an ancestor of `candidate_head` (an unsupported non-fast-forward
+    update) -- both fail closed, never silently proceed as `changes ==
+    []`."""
+
+
+@dataclass
+class DriftReport:
+    merge_base: str | None = None
+    base_ref: str | None = None
+    candidate_head: str | None = None
+    integrity_findings: list[dict] = field(default_factory=list)
+    obligation_findings: list[dict] = field(default_factory=list)
+    error: str | None = None
+
+    @property
+    def has_findings(self) -> bool:
+        return bool(self.integrity_findings or self.obligation_findings)
+
+    def to_dict(self) -> dict:
+        return {
+            "merge_base": self.merge_base,
+            "base_ref": self.base_ref,
+            "candidate_head": self.candidate_head,
+            "integrity_findings": self.integrity_findings,
+            "obligation_findings": self.obligation_findings,
+        }
+
+
+def _git(repo_root: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args], cwd=repo_root, capture_output=True, text=True, timeout=30,
+    )
+
+
+def _resolve(repo_root: Path, revision: str) -> str | None:
+    result = _git(repo_root, "rev-parse", "--verify", f"{revision}^{{commit}}")
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip()
+
+
+def _merge_base(repo_root: Path, a: str, b: str) -> str | None:
+    result = _git(repo_root, "merge-base", a, b)
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip()
+
+
+def _is_ancestor(repo_root: Path, a: str, b: str) -> bool:
+    result = _git(repo_root, "merge-base", "--is-ancestor", a, b)
+    return result.returncode == 0
+
+
+def resolve_revisions(repo_root: Path, base_ref: str, candidate_head: str) -> str:
+    """SS7.1: resolves both revisions and returns their merge-base --
+    which is what every subsequent diff/snapshot in this module actually
+    uses as "base", never the literal `base_ref` (AC37's own requirement:
+    a PR's base branch legitimately advances past the fork point, so
+    `base_ref` is *never* expected to be an ancestor of `candidate_head`
+    in the ordinary case -- rejecting that would make this subcommand
+    fail on every normal pull request).
+
+    **Disclosed limitation, found during BUILD, not in the plan as
+    written**: SS7.1/AC47 also specifies rejecting a non-fast-forward
+    `push` (`before` not an ancestor of `after`) at this same point.
+    That check is **not** applied here, because the CLI's shared
+    `--base-ref`/`--candidate-head` pair cannot distinguish a `push`
+    invocation (where the ancestor relationship is the right invariant
+    to enforce) from a `pull_request` invocation (where it is never
+    true and must not be enforced) -- confirmed by a real counterexample
+    reproducing AC37's own fixture, which this unconditional check would
+    incorrectly reject. `_is_ancestor` (below) still exists and is
+    directly testable as the primitive AC47 needs; wiring it into a
+    `push`-only code path requires either an explicit CLI mode flag or a
+    workflow-level condition, neither of which this round adds --
+    reported as an open question for the owner, not silently resolved
+    either way."""
+    resolved_base = _resolve(repo_root, base_ref)
+    if resolved_base is None:
+        raise RevisionError(f"base_ref '{base_ref}' does not resolve in this repository")
+    resolved_head = _resolve(repo_root, candidate_head)
+    if resolved_head is None:
+        raise RevisionError(f"candidate_head '{candidate_head}' does not resolve in this repository")
+
+    merge_base = _merge_base(repo_root, resolved_base, resolved_head)
+    if merge_base is None:
+        raise RevisionError(f"no merge-base found between '{base_ref}' and '{candidate_head}'")
+    return merge_base
+
+
+def _diff_name_status(repo_root: Path, merge_base: str, candidate_head: str) -> list[tuple]:
+    result = _git(repo_root, "diff", "--name-status", "-M", merge_base, candidate_head)
+    if result.returncode != 0:
+        raise RevisionError(f"git diff failed between '{merge_base}' and '{candidate_head}'")
+    entries = []
+    for line in result.stdout.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        status = parts[0]
+        if status.startswith("R"):
+            entries.append(("renamed", parts[2], parts[1]))
+        elif status == "A":
+            entries.append(("added", parts[1], None))
+        elif status == "D":
+            entries.append(("deleted", parts[1], None))
+        else:
+            entries.append(("modified", parts[1], None))
+    return entries
+
+
+def build_change_records(repo_root: Path, merge_base: str, candidate_head: str) -> list[dict]:
+    """SS7.2: ordinary path change records, built from
+    `git diff --name-status <merge_base> <candidate_head>` -- exactly
+    what design SS4 specifies `impacted()`'s caller should use."""
+    records = []
+    for change_type, path, old_path in _diff_name_status(repo_root, merge_base, candidate_head):
+        record = {"base": merge_base, "head": candidate_head, "path": path, "change_type": change_type}
+        if old_path is not None:
+            record["old_path"] = old_path
+        records.append(record)
+    return records
+
+
+def _ls_register_files(repo_root: Path, revision: str, register_relative: str) -> list[str]:
+    result = _git(repo_root, "ls-tree", "-r", "--name-only", revision, "--", register_relative)
+    if result.returncode != 0:
+        return []
+    return [line for line in result.stdout.splitlines() if line.endswith(".yaml")]
+
+
+def _show_yaml(repo_root: Path, revision: str, path: str) -> dict | None:
+    result = _git(repo_root, "show", f"{revision}:{path}")
+    if result.returncode != 0:
+        return None
+    try:
+        raw = yaml.safe_load(result.stdout)
+    except yaml.YAMLError:
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+def load_register_at_revision(repo_root: Path, revision: str, register_relative: str) -> dict[str, dict]:
+    """A minimal, id-keyed register snapshot at an arbitrary revision --
+    not `native_adapter.load_register`, which only ever reads the current
+    working tree. Used for SS7.4's base-vs-head obligation diff and
+    SS7.2's upstream-bump detection, both of which need a *historical*
+    snapshot, not only the one `check-drift`'s own working-tree checkout
+    provides for `candidate_head`."""
+    register: dict[str, dict] = {}
+    for path in _ls_register_files(repo_root, revision, register_relative):
+        native = _show_yaml(repo_root, revision, path)
+        if native is None:
+            continue
+        claim_id = native.get("id")
+        if isinstance(claim_id, str):
+            register[claim_id] = native
+    return register
+
+
+def detect_upstream_changes(base_register: dict, head_register: dict) -> list[dict]:
+    """SS7.2: a targeted `upstream.compatibility_target` diff across the
+    two register snapshots -- one change record per distinct
+    (project, from, to) transition actually observed, not a generic text
+    diff of the whole file."""
+    transitions: set[tuple[str, str, str]] = set()
+    for claim_id, head_native in head_register.items():
+        base_native = base_register.get(claim_id)
+        if base_native is None:
+            continue
+        base_upstream = base_native.get("upstream") or {}
+        head_upstream = head_native.get("upstream") or {}
+        project = head_upstream.get("project") or base_upstream.get("project")
+        base_target = base_upstream.get("compatibility_target")
+        head_target = head_upstream.get("compatibility_target")
+        if project and base_target and head_target and base_target != head_target:
+            transitions.add((project, base_target, head_target))
+
+    return [
+        {"base": base_target, "head": head_target, "path": f"upstream:{project}", "change_type": "modified"}
+        for project, base_target, head_target in sorted(transitions)
+    ]
+
+
+def obligation_diff(base_register: dict, head_register: dict) -> list[dict]:
+    """SS7.4: preserves review obligations that a change could otherwise
+    make disappear along with the reference that would have raised them.
+
+    Two false-positive exemptions, both required explicitly (independent
+    review + prompt 012's own findings):
+    - A claim present at `head` with `resolved_into` set is a legitimate,
+      schema-correct retirement -- exempt entirely from the per-pair
+      check below (its own obligation is already covered by this same
+      function's claim-presence branch for a *bare deletion*, which this
+      is not).
+    - The per-pair extraction reuses `extract_dependency_paths` -- the
+      same function `api.impacted()` and `integrity.check_unresolved_references`
+      use -- never a literal string comparison, so a purely cosmetic
+      reference-text edit does not trigger a false positive (AC48).
+    """
+    findings: list[dict] = []
+
+    for claim_id, base_native in sorted(base_register.items()):
+        head_native = head_register.get(claim_id)
+
+        if head_native is None:
+            findings.append(
+                {
+                    "check": "removed_claim",
+                    "claim_id": claim_id,
+                    "reason": "claim removed; requires an explicit retirement or supersession decision",
+                }
+            )
+            continue
+
+        if head_native.get("resolved_into"):
+            continue  # legitimate retirement -- exempt from the per-pair check
+
+        base_pairs = {(d["field"], d["path"]) for d in extract_dependency_paths(base_native)}
+        head_pairs = {(d["field"], d["path"]) for d in extract_dependency_paths(head_native)}
+        for field_name, path in sorted(base_pairs - head_pairs):
+            findings.append(
+                {
+                    "check": "removed_dependency",
+                    "claim_id": claim_id,
+                    "field": field_name,
+                    "path": path,
+                    "reason": (
+                        "dependency relationship removed or reassigned; requires "
+                        "reconciliation, whether or not the dependency's own content "
+                        "also changed in this revision range"
+                    ),
+                }
+            )
+
+    return findings
+
+
+def check_identity_changes(
+    repo_root: Path, merge_base: str, candidate_head: str, register_relative: str
+) -> list[dict]:
+    """SS7.4's third obligation bullet: a claim's own stable `id:` field
+    changing between `merge_base` and `candidate_head` for what Git
+    reports as the *same* path (no rename detected) is a data-integrity
+    condition the ordinary duplicate-ID scan (SS5.1, `candidate_head`
+    only) cannot see, since nothing there is actually duplicated -- the
+    same file just now claims a different single id than it used to.
+    Scoped to register files only, and only to a Git-reported
+    modification of the same path (a rename is already change-tracked
+    with its own `old_path`, a different condition)."""
+    findings: list[dict] = []
+    for change_type, path, _old_path in _diff_name_status(repo_root, merge_base, candidate_head):
+        if change_type != "modified" or not path.startswith(f"{register_relative}/"):
+            continue
+        base_native = _show_yaml(repo_root, merge_base, path)
+        head_native = _show_yaml(repo_root, candidate_head, path)
+        if base_native is None or head_native is None:
+            continue
+        base_id, head_id = base_native.get("id"), head_native.get("id")
+        if base_id and head_id and base_id != head_id:
+            findings.append(
+                {
+                    "check": "identity_changed",
+                    "path": path,
+                    "base_id": base_id,
+                    "head_id": head_id,
+                    "reason": "claim identity changed without a rename/supersession record",
+                }
+            )
+    return findings
+
+
+def _git_blob(repo_root: Path, revision: str, path: str) -> str | None:
+    result = _git(repo_root, "rev-parse", f"{revision}:{path}")
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip()
+
+
+def _load_dispositions(repo_root: Path) -> dict[str, dict]:
+    directory = repo_root / DISPOSITIONS_SUBDIR
+    dispositions: dict[str, dict] = {}
+    if not directory.is_dir():
+        return dispositions
+    for path in sorted(directory.glob("*.yaml")):
+        try:
+            raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except yaml.YAMLError:
+            continue
+        if isinstance(raw, dict) and isinstance(raw.get("claim_id"), str):
+            dispositions[raw["claim_id"]] = raw
+    return dispositions
+
+
+def _disposition_is_malformed(disposition: dict) -> bool:
+    if not disposition.get("reviewed_by") or not disposition.get("reviewed_date"):
+        return True
+    if disposition.get("claim_id") is None:
+        return True
+    return False
+
+
+def _disposition_covers_path(
+    disposition: dict, path: str, repo_root: Path, merge_base: str, candidate_head: str
+) -> bool:
+    """SS7.3's binding rule: a disposition covers a specific path only if
+    its recorded before/after blob hashes match the path's actual blob
+    hashes at merge_base/candidate_head -- content, not commit identity."""
+    for entry in disposition.get("acknowledged_paths") or []:
+        if entry.get("path") != path:
+            continue
+        expected_before = entry.get("reviewed_before_blob")
+        expected_after = entry.get("reviewed_after_blob")
+        actual_before = _git_blob(repo_root, merge_base, path) or "absent"
+        actual_after = _git_blob(repo_root, candidate_head, path) or "absent"
+        if expected_before == actual_before and expected_after == actual_after:
+            return True
+    return False
+
+
+def _disposition_covers_upstream(disposition: dict, base_target: str, head_target: str) -> bool:
+    transition = disposition.get("acknowledged_upstream_transition") or {}
+    return transition.get("from") == base_target and transition.get("to") == head_target
+
+
+def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: str) -> DriftReport:
+    """The gate's own top-level orchestration -- resolves revisions,
+    runs every unconditional integrity check, runs `impacted()` plus the
+    gate's own direct upstream-bump detection and base-vs-head
+    obligation diff, cross-references everything against dispositions,
+    and returns one `DriftReport`."""
+    from . import integrity
+    from .native_adapter import load_register
+
+    resolved_repo_root = discover_repo_root(repo_root_arg)
+    register_root = discover_register_root(resolved_repo_root)
+    register_relative = str(register_root.relative_to(resolved_repo_root))
+
+    merge_base = resolve_revisions(resolved_repo_root, base_ref, candidate_head)
+
+    head_index = load_register(register_root)
+    integrity_findings: list[dict] = []
+    integrity_findings.extend(integrity.check_malformed_records(head_index))
+    integrity_findings.extend(integrity.check_source_revisions(head_index))
+    integrity_findings.extend(integrity.check_duplicate_ids(head_index))
+    integrity_findings.extend(integrity.check_dangling_relationships(head_index))
+    integrity_findings.extend(
+        integrity.check_unresolved_references(head_index, resolved_repo_root, candidate_head)
+    )
+
+    base_register = load_register_at_revision(resolved_repo_root, merge_base, register_relative)
+    head_register = {cid: native for cid, native in head_index.records.items()}
+
+    dispositions = _load_dispositions(resolved_repo_root)
+    obligation_findings: list[dict] = []
+
+    for claim_id, disposition in list(dispositions.items()):
+        if _disposition_is_malformed(disposition):
+            obligation_findings.append(
+                {
+                    "check": "malformed_disposition",
+                    "claim_id": claim_id,
+                    "reason": "disposition missing reviewed_by/reviewed_date or claim_id",
+                }
+            )
+
+    change_records = build_change_records(resolved_repo_root, merge_base, candidate_head)
+    try:
+        impact_reports = api.impacted(str(resolved_repo_root), change_records)
+    except InvalidChangeSpecError as exc:
+        return DriftReport(merge_base=merge_base, base_ref=base_ref, candidate_head=candidate_head, error=str(exc))
+
+    for report in impact_reports:
+        claim_id = report["claim_id"]
+        reference = report.get("reference") or {}
+        disposition = dispositions.get(claim_id)
+        covered = False
+        if disposition is not None and not _disposition_is_malformed(disposition):
+            # Resolve the reference's own extracted path for blob
+            # lookup, not the raw implementation[]/tests[] string.
+            native = head_register.get(claim_id) or {}
+            path = reference.get("value")
+            for dep in extract_dependency_paths(native):
+                if dep["value"] == path:
+                    covered = _disposition_covers_path(
+                        disposition, dep["path"], resolved_repo_root, merge_base, candidate_head
+                    )
+                    break
+        if not covered:
+            obligation_findings.append({**report, "disposition": "unresolved"})
+
+    # SS7.2's own direct compatibility_target diff -- deliberately NOT
+    # routed through `api.impacted()`'s upstream case, whose own settled
+    # exemption (design SS4, `test_upstream_already_current_no_manifest_
+    # not_flagged`) is correct for a general API caller but too narrow
+    # for this gate's own stricter default: AC26(b) requires flagging a
+    # claim that is *already* re-pinned to the new value with no scope
+    # manifest at all -- the exact shape `impacted()` intentionally lets
+    # pass. Every claim actually party to an observed transition is
+    # flagged here unconditionally, unless a disposition covers it.
+    for change in detect_upstream_changes(base_register, head_register):
+        project = change["path"].partition(":")[2]
+        for claim_id, native in sorted(head_register.items()):
+            current_target = (native.get("upstream") or {}).get("compatibility_target")
+            if (native.get("upstream") or {}).get("project") != project:
+                continue
+            if current_target not in (change["base"], change["head"]):
+                continue
+            disposition = dispositions.get(claim_id)
+            if (
+                disposition is not None
+                and not _disposition_is_malformed(disposition)
+                and _disposition_covers_upstream(disposition, change["base"], change["head"])
+            ):
+                continue
+            reason = (
+                f"upstream revision changed from {change['base']} to {change['head']}, claim not yet re-pinned"
+                if current_target == change["base"]
+                else f"upstream revision changed from {change['base']} to {change['head']}, claim re-pinned with no matching disposition on record"
+            )
+            obligation_findings.append(
+                {
+                    "check": "upstream_bump",
+                    "claim_id": claim_id,
+                    "reference": {"field": "upstream", "value": f"upstream:{project}"},
+                    "reason": reason,
+                    "disposition": "unresolved",
+                }
+            )
+
+    for finding in obligation_diff(base_register, head_register):
+        claim_id = finding["claim_id"]
+        disposition = dispositions.get(claim_id)
+        if finding["check"] == "removed_dependency" and disposition is not None and not _disposition_is_malformed(disposition):
+            if _disposition_covers_path(disposition, finding["path"], resolved_repo_root, merge_base, candidate_head):
+                continue
+        obligation_findings.append(finding)
+
+    obligation_findings.extend(
+        check_identity_changes(resolved_repo_root, merge_base, candidate_head, register_relative)
+    )
+
+    return DriftReport(
+        merge_base=merge_base,
+        base_ref=base_ref,
+        candidate_head=candidate_head,
+        integrity_findings=integrity_findings,
+        obligation_findings=obligation_findings,
+    )

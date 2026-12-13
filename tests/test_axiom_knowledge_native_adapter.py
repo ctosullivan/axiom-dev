@@ -213,6 +213,34 @@ class RelationshipMappingTests(unittest.TestCase):
         result = ak.get(str(self.repo), "LK-COMPAT-R-008")
         self.assertEqual(result["derived"]["status"], "CONTESTED")
 
+    def test_axiom_dev_9_scope_conflict_takes_precedence_over_missing_reviewer(self):
+        """axiom-dev#9 regression: a detected scope-manifest conflict must
+        surface as CONTESTED even when verified_by/verified_date are also
+        missing -- not silently downgraded to UNCERTAIN as though nothing
+        more than missing evidence were present."""
+        sup.write_claim(
+            self.repo, "LK-COMPAT-R-009", status="verified",
+            verified_by=None, verified_date=None, compatibility_target="1.52.4",
+        )
+        sup.write_scope_manifest(self.repo, "LK-COMPAT-R-009", source_pin="1.52.3")
+        result = ak.get(str(self.repo), "LK-COMPAT-R-009")
+        self.assertEqual(result["derived"]["status"], "CONTESTED")
+        self.assertIn("source_pin", result["derived"]["status_basis"])
+        self.assertIsNone(result["derived"]["scope"])
+
+    def test_axiom_dev_9_fix_is_additive_not_a_blanket_inversion(self):
+        """The companion negative case: missing reviewer metadata with NO
+        scope manifest at all must still return UNCERTAIN, exactly as
+        before the fix -- confirming the precedence change is scoped to the
+        genuine-conflict case only, not a general reordering."""
+        sup.write_claim(
+            self.repo, "LK-COMPAT-R-010", status="verified",
+            verified_by=None, verified_date=None,
+        )
+        result = ak.get(str(self.repo), "LK-COMPAT-R-010")
+        self.assertEqual(result["derived"]["status"], "UNCERTAIN")
+        self.assertIn("verified_by/verified_date", result["derived"]["status_basis"])
+
 
 class MalformedAndDuplicateTests(unittest.TestCase):
     """Malformed native YAML and duplicate identifiers must be reported as

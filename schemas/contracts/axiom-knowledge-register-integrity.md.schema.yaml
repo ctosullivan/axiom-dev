@@ -1,0 +1,7 @@
+audience: whoever implements, reviews, or independently verifies Stage 2.3's register-integrity/drift behaviour
+purpose: fix the required behaviour of integrity.py, related()/impacted(), and the check-drift gate against the already-reviewed implementation plan
+required_sections: [Scope, Contract, Non-goals / disclosed limitations, Traceability]
+authoritative_sources: [planning/phase-02-stage-2.3-implementation-plan.md, planning/phase-02-knowledge-api-design.md, AGENTS.md]
+acceptance_criteria:
+  - every behaviour below is phrased so a test can assert it directly
+  - the push-vs-pull-request non-fast-forward gap is disclosed as an open question, not silently resolved either way

@@ -14,7 +14,7 @@ import datetime
 import json
 import sys
 
-from . import api
+from . import api, drift
 from .errors import AxiomKnowledgeError
 
 
@@ -70,7 +70,39 @@ def build_parser() -> argparse.ArgumentParser:
     )
     task_accepted_parser.add_argument("--task-id", required=True)
 
+    check_drift_parser = subparsers.add_parser(
+        "check-drift",
+        help="Consumer-side register integrity and impact-disposition gate (SS8.2).",
+    )
+    check_drift_parser.add_argument("--base-ref", required=True)
+    check_drift_parser.add_argument("--candidate-head", required=True)
+
     return parser
+
+
+def _handle_check_drift(args) -> int:
+    """Exit codes are this subcommand's own convention (SS8.2), distinct
+    from `get`/`find`'s: 0 clean, 1 ran to completion with at least one
+    finding, 2 could not run to completion at all (unresolvable
+    revision, non-fast-forward update, malformed disposition read, or
+    any other discovery/register failure) -- so this never falls through
+    to `main`'s generic `AxiomKnowledgeError` handler, which would
+    collapse every one of these into the wrong code (1)."""
+    try:
+        report = drift.run_check_drift(args.repo_root, args.base_ref, args.candidate_head)
+    except drift.RevisionError as exc:
+        _print_error(exc)
+        return 2
+    except AxiomKnowledgeError as exc:
+        _print_error(exc)
+        return 2
+
+    if report.error:
+        print(json.dumps({"error": "InvalidChangeSpecError", "message": report.error}, sort_keys=True), file=sys.stderr)
+        return 2
+
+    _print_json(report.to_dict())
+    return 1 if report.has_findings else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -97,6 +129,9 @@ def main(argv: list[str] | None = None) -> int:
             api.task_accepted(args.repo_root, args.task_id)
             _print_json({"event": "task_accepted", "task_id": args.task_id})
             return 0
+
+        if args.command == "check-drift":
+            return _handle_check_drift(args)
 
         parser.error(f"unknown command '{args.command}'")
         return 2

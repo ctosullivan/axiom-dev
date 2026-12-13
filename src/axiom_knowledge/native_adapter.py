@@ -19,6 +19,7 @@ interpretation is sound, not left as an unexplained implementation detail.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -226,6 +227,82 @@ def extract_unresolved_references(native: dict) -> list[dict]:
     return diagnostics
 
 
+_LEADING_TOKEN_RE = re.compile(r"^([^\s(]+)")
+
+
+def _leading_token(entry: str) -> str | None:
+    """SS5.5.1's normalisation fallback: the substring up to the first
+    whitespace or '(' character."""
+    match = _LEADING_TOKEN_RE.match(entry)
+    return match.group(1) if match else None
+
+
+def is_ledgerkit_local_token(token: str) -> bool:
+    """SS3f's own exemption, given a concrete determination rule (SS5.5.1):
+    a leading token starting with `ledgerkit/` or `tests/` is a local
+    reference; anything else (a bare URL, a Haskell source citation, a
+    manual-page anchor) is external/narrative, never checked for local
+    existence."""
+    return token.startswith("ledgerkit/") or token.startswith("tests/")
+
+
+def _resolve_one(entry, separator: str, split) -> tuple[str | None, str | None]:
+    """Returns (path, qualifier). Tries the structured `path<sep>qualifier`
+    shape first (SS3f); falls back to SS5.5.1's leading-token rule only
+    when the structured shape is absent -- never guessing beyond that.
+    This is the **single** extraction rule every caller (integrity checks,
+    `impacted()`, the drift gate's own obligation diff) must share, per
+    independent review's own finding that a second, divergent extraction
+    could produce a false positive on a purely cosmetic reference edit."""
+    if isinstance(entry, str) and separator in entry:
+        path, _, qualifier = split(entry, separator)
+        if path and qualifier:
+            return path, qualifier
+    if isinstance(entry, str):
+        token = _leading_token(entry)
+        if token:
+            return token, None
+    return None, None
+
+
+def extract_dependency_paths(native: dict) -> list[dict]:
+    """The single, shared extraction of every local file-level dependency
+    a claim's `implementation[]`/`tests[]`/`evidence[]` fields name, per
+    SS3f (structured shape) and SS5.5.1 (bare-path-plus-commentary
+    normalisation). Returns one dict per entry that resolves to a path at
+    all -- `{"field", "value", "path", "qualifier", "pinned_at"}` --
+    `pinned_at` only ever set for an `evidence[]` entry, `None` otherwise.
+    An entry that resolves to no path is omitted here, not represented
+    with a `None` path -- callers needing the shape-only diagnostic for
+    an unresolvable entry use `extract_unresolved_references` instead."""
+    results: list[dict] = []
+
+    for entry in native.get("implementation") or []:
+        path, qualifier = _resolve_one(entry, ":", lambda s, sep: s.rpartition(sep))
+        if path:
+            results.append({"field": "implementation", "value": entry, "path": path, "qualifier": qualifier, "pinned_at": None})
+
+    for entry in native.get("tests") or []:
+        path, qualifier = _resolve_one(entry, "::", lambda s, sep: s.partition(sep))
+        if path:
+            results.append({"field": "tests", "value": entry, "path": path, "qualifier": qualifier, "pinned_at": None})
+
+    for item in native.get("evidence") or []:
+        if not isinstance(item, dict):
+            continue
+        ref = item.get("ref")
+        if not isinstance(ref, str):
+            continue
+        token = _leading_token(ref) or ""
+        if not is_ledgerkit_local_token(token):
+            continue  # external/narrative, SS3f's own exemption
+        path, qualifier = _resolve_one(ref, ":", lambda s, sep: s.rpartition(sep))
+        if path:
+            results.append({"field": "evidence", "value": ref, "path": path, "qualifier": qualifier, "pinned_at": item.get("pinned_at")})
+
+    return results
+
+
 @dataclass(frozen=True)
 class DerivedResult:
     status: str
@@ -308,6 +385,24 @@ def translate(native: dict, scope_outcome: ScopeManifestOutcome | None) -> Deriv
         )
 
     if status in ("verified", "final"):
+        # axiom-dev#9 fix: a detected scope-manifest conflict is a stronger,
+        # more specific signal than missing reviewer metadata -- checked
+        # first, so a genuine CONTESTED conflict is never silently
+        # downgraded to UNCERTAIN merely because verified_by/verified_date
+        # also happen to be absent. Confirmed latent against Ledgerkit's
+        # real register (both real verified claims carry both fields, so
+        # this branch was never reached there) prior to this fix.
+        if scope_outcome is not None and scope_outcome.status == "conflict":
+            return DerivedResult(
+                status="CONTESTED",
+                status_basis=scope_outcome.conflict_reason or "scope manifest conflict",
+                mapping_result=mapping_result,
+                mapping_scope=mapping_scope,
+                scope=None,
+                reviewer=reviewer,
+                translation_gap=relationship_gap,
+            )
+
         reviewer_gate_ok = bool(verified_by) and bool(verified_date)
         if not reviewer_gate_ok:
             return DerivedResult(
@@ -316,17 +411,6 @@ def translate(native: dict, scope_outcome: ScopeManifestOutcome | None) -> Deriv
                     f"native status is '{status}' but verified_by/verified_date "
                     "are missing -- treated as missing evidence, not a contradiction"
                 ),
-                mapping_result=mapping_result,
-                mapping_scope=mapping_scope,
-                scope=None,
-                reviewer=reviewer,
-                translation_gap=relationship_gap,
-            )
-
-        if scope_outcome is not None and scope_outcome.status == "conflict":
-            return DerivedResult(
-                status="CONTESTED",
-                status_basis=scope_outcome.conflict_reason or "scope manifest conflict",
                 mapping_result=mapping_result,
                 mapping_scope=mapping_scope,
                 scope=None,

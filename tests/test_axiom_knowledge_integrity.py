@@ -1,0 +1,256 @@
+"""Whole-register integrity checks -- the required set from
+`planning/phase-02-stage-2.3-implementation-plan.md` SS5, acceptance
+criteria AC1-AC4, AC19-AC20, AC29-AC31, AC34-AC36, AC44-AC45.
+
+Run with:
+    PYTHONPATH=src python3 -m unittest discover -s tests -v
+"""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, "tests")
+import axiom_knowledge_support as sup  # noqa: E402
+
+from axiom_knowledge import integrity  # noqa: E402
+from axiom_knowledge.native_adapter import load_register  # noqa: E402
+
+
+def _run_git(repo_root: Path, *args: str) -> str:
+    import subprocess
+
+    result = subprocess.run(
+        ["git", *args], cwd=repo_root, check=True, capture_output=True, text=True,
+        env={
+            "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+            "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@example.invalid",
+            "HOME": str(repo_root), "PATH": "/usr/bin:/bin",
+        },
+    )
+    return result.stdout.strip()
+
+
+class IntegrityTestCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = sup.make_repo(self.tmp_path)
+        self.register_root = self.repo / sup.DEFAULT_REGISTER_RELATIVE
+
+    def load(self):
+        return load_register(self.register_root)
+
+
+class DuplicateIdTests(IntegrityTestCase):
+    def test_duplicate_id_flagged_naming_both_paths(self):
+        a, b = sup.write_duplicate_claim(self.repo, "LK-COMPAT-X-001")
+        findings = integrity.check_duplicate_ids(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["claim_id"], "LK-COMPAT-X-001")
+        self.assertCountEqual(findings[0]["paths"], [str(a), str(b)])
+
+    def test_no_duplicate_no_finding(self):
+        sup.write_claim(self.repo, "LK-COMPAT-X-002")
+        self.assertEqual(integrity.check_duplicate_ids(self.load()), [])
+
+
+class MalformedRecordTests(IntegrityTestCase):
+    def test_malformed_record_flagged_even_with_no_valid_claim_impacted(self):
+        """AC34."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-003")  # unrelated, valid
+        sup.write_malformed_record(self.repo, "LK-COMPAT-X-004")
+        findings = integrity.check_malformed_records(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["stem"], "LK-COMPAT-X-004")
+
+    def test_no_malformed_record_no_finding(self):
+        sup.write_claim(self.repo, "LK-COMPAT-X-005")
+        self.assertEqual(integrity.check_malformed_records(self.load()), [])
+
+
+class SourceRevisionTests(IntegrityTestCase):
+    def test_missing_compatibility_target_flagged(self):
+        """AC35."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-006", compatibility_target=None)
+        findings = integrity.check_source_revisions(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["claim_id"], "LK-COMPAT-X-006")
+        self.assertIn("missing", findings[0]["reason"])
+
+    def test_latest_compatibility_target_flagged(self):
+        """AC35."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-007", compatibility_target="latest")
+        findings = integrity.check_source_revisions(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertIn("latest", findings[0]["reason"])
+
+    def test_unexplained_mismatch_exempt_from_missing_target(self):
+        sup.write_claim(
+            self.repo, "LK-MISMATCH-X-008", kind="unexplained_mismatch",
+            compatibility_target=None,
+        )
+        self.assertEqual(integrity.check_source_revisions(self.load()), [])
+
+    def test_valid_pinned_target_no_finding(self):
+        sup.write_claim(self.repo, "LK-COMPAT-X-009", compatibility_target="1.52.4")
+        self.assertEqual(integrity.check_source_revisions(self.load()), [])
+
+
+class DanglingRelationshipTests(IntegrityTestCase):
+    def test_forward_dangling_resolved_into_missing_target(self):
+        """AC2."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-010", resolved_into="LK-COMPAT-X-011")
+        findings = integrity.check_dangling_relationships(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["direction"], "resolved_into")
+        self.assertEqual(findings[0]["claim_id"], "LK-COMPAT-X-010")
+
+    def test_forward_non_reciprocal(self):
+        """AC3."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-012", resolved_into="LK-COMPAT-X-013")
+        sup.write_claim(self.repo, "LK-COMPAT-X-013")  # no resolves field back
+        findings = integrity.check_dangling_relationships(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["direction"], "resolved_into")
+        self.assertIn("does not name", findings[0]["reason"])
+
+    def test_legitimate_reciprocal_pair_no_finding(self):
+        """AC4."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-014", resolved_into="LK-COMPAT-X-015")
+        sup.write_claim(self.repo, "LK-COMPAT-X-015", resolves="LK-COMPAT-X-014")
+        self.assertEqual(integrity.check_dangling_relationships(self.load()), [])
+
+    def test_reverse_dangling_resolves_missing_target(self):
+        """AC19."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-016", resolves="LK-COMPAT-X-017")
+        findings = integrity.check_dangling_relationships(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["direction"], "resolves")
+        self.assertEqual(findings[0]["claim_id"], "LK-COMPAT-X-016")
+
+    def test_reverse_non_reciprocal(self):
+        """AC20."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-018", resolves="LK-COMPAT-X-019")
+        sup.write_claim(self.repo, "LK-COMPAT-X-019")  # no resolved_into back
+        findings = integrity.check_dangling_relationships(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["direction"], "resolves")
+
+    def test_dangling_related_link_flagged(self):
+        """AC36."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-020", related=["LK-COMPAT-X-021"])
+        findings = integrity.check_dangling_relationships(self.load())
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["direction"], "related")
+
+    def test_valid_related_link_no_finding(self):
+        sup.write_claim(self.repo, "LK-COMPAT-X-022", related=["LK-COMPAT-X-023"])
+        sup.write_claim(self.repo, "LK-COMPAT-X-023")
+        self.assertEqual(integrity.check_dangling_relationships(self.load()), [])
+
+
+class UnresolvedReferenceTests(IntegrityTestCase):
+    """AC29-AC31, AC44-AC45 -- real paths must actually exist in the
+    checked-out working tree for the revision under test (HEAD, here)."""
+
+    def _touch(self, relative: str) -> None:
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# fixture\n", encoding="utf-8")
+        _run_git(self.repo, "add", "-A")
+        _run_git(self.repo, "commit", "-q", "-m", f"add {relative}")
+
+    def test_bare_path_with_parenthetical_resolves(self):
+        """AC29: mirrors LK-DIV-INCLUDE-002's real shape."""
+        self._touch("ledgerkit/loader.py")
+        sup.write_claim(
+            self.repo, "LK-DIV-X-024",
+            implementation=["ledgerkit/loader.py (glob.glob(recursive=True) used for include glob patterns)"],
+            tests=[],
+        )
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(findings, [])
+
+    def test_bare_path_nonexistent_leading_token_falls_through(self):
+        """AC30: the negative case -- no guessing."""
+        sup.write_claim(
+            self.repo, "LK-DIV-X-025",
+            implementation=["ledgerkit/does_not_exist.py (some commentary)"],
+            tests=[],
+        )
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["field"], "implementation")
+
+    def test_bare_tests_entry_no_parenthetical_resolves(self):
+        """AC29 variant: mirrors tests/test_loader/test_loader.py's bare shape."""
+        self._touch("tests/test_loader/test_loader.py")
+        sup.write_claim(
+            self.repo, "LK-COMPAT-X-026",
+            tests=["tests/test_loader/test_loader.py"],
+            implementation=[],
+        )
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(findings, [])
+
+    def test_evidence_ledgerkit_local_checked(self):
+        """AC31: a ledgerkit/-prefixed evidence ref IS existence-checked."""
+        sup.write_claim(
+            self.repo, "LK-COMPAT-X-027",
+            evidence=[{"kind": "source", "ref": "ledgerkit/missing_file.py:symbol", "pinned_at": "1.52.4"}],
+            implementation=[], tests=[],
+        )
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["field"], "evidence")
+
+    def test_evidence_external_url_not_checked(self):
+        """AC31: a bare URL is never existence-checked."""
+        sup.write_claim(
+            self.repo, "LK-COMPAT-X-028",
+            evidence=[{"kind": "manual", "ref": "https://hledger.org/1.52/hledger.html#check", "pinned_at": "1.52.4"}],
+            implementation=[], tests=[],
+        )
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(findings, [])
+
+    def test_unresolved_reference_fails_unconditionally(self):
+        """AC44: a broken reference fails even with nothing else relevant
+        in play -- this is a direct check of the function itself, the
+        'independent of impacted()' half is exercised at the CLI level."""
+        sup.write_claim(
+            self.repo, "LK-COMPAT-X-029",
+            implementation=["ledgerkit/also_missing.py:function"],
+            tests=[],
+        )
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(len(findings), 1)
+
+    def test_historical_pinned_evidence_validated_against_its_own_pin(self):
+        """AC45: an evidence item pinned to an older revision, where its ref
+        existed then but not at the current HEAD, must not fail."""
+        self._touch("ledgerkit/transient.py")
+        old_rev = _run_git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "ledgerkit" / "transient.py").unlink()
+        _run_git(self.repo, "add", "-A")
+        _run_git(self.repo, "commit", "-q", "-m", "remove transient.py")
+        sup.write_claim(
+            self.repo, "LK-COMPAT-X-030",
+            evidence=[{"kind": "source", "ref": "ledgerkit/transient.py:old_symbol", "pinned_at": old_rev}],
+            implementation=[], tests=[],
+        )
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(findings, [], "a historical pinned_at reference must validate against its own pin, not HEAD")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,8 +17,8 @@ import yaml
 DEFAULT_REGISTER_RELATIVE = "dev-docs/compat-register"
 
 
-def _run_git(repo_root: Path, *args: str) -> None:
-    subprocess.run(
+def _run_git(repo_root: Path, *args: str) -> str:
+    result = subprocess.run(
         ["git", *args],
         cwd=repo_root,
         check=True,
@@ -33,6 +33,14 @@ def _run_git(repo_root: Path, *args: str) -> None:
             "PATH": "/usr/bin:/bin",
         },
     )
+    return result.stdout.strip()
+
+
+def run_git(repo_root: Path, *args: str) -> str:
+    """Public alias of `_run_git`, for a test that needs a raw Git
+    operation (branch/checkout/merge/rebase/commit) this module has no
+    dedicated fixture helper for."""
+    return _run_git(repo_root, *args)
 
 
 def make_repo(
@@ -70,23 +78,32 @@ def write_claim(
     area: str = "parser.example",
     kind: str = "compatible",
     relationship: str | None = "equivalent",
-    compatibility_target: str = "1.52.4",
+    compatibility_target: str | None = "1.52.4",
     status: str = "proposed",
     verified_by: str | None = None,
     verified_date: str | None = None,
     evidence: list | None = None,
     implementation: list | None = None,
     tests: list | None = None,
+    related: list | None = None,
+    resolved_into: str | None = None,
+    resolves: str | None = None,
     reason: str = "Synthetic fixture claim for axiom_knowledge's own tests.",
     commit: bool = True,
+    filename: str | None = None,
 ) -> Path:
     """Write one synthetic claim file, shaped exactly like a real
-    compat-register entry (schema.md)."""
-    record = {
+    compat-register entry (schema.md). `filename` lets a caller write two
+    distinct files declaring the same `claim_id` (the duplicate-ID
+    fixture) -- defaults to `claim_id` itself, matching the real schema's
+    "filename matches id" convention for every other case."""
+    record: dict = {
         "id": claim_id,
         "area": area,
         "kind": kind,
-        "upstream": {"project": "hledger", "compatibility_target": compatibility_target},
+        "upstream": {"project": "hledger", "compatibility_target": compatibility_target}
+        if compatibility_target is not None
+        else {"project": "hledger"},
         "ledgerkit": {"relationship": relationship} if relationship is not None else {},
         "compatibility": {
             "upstream_syntax_preserved": True,
@@ -102,17 +119,99 @@ def write_claim(
         "verified_by": verified_by,
         "verified_date": verified_date,
     }
+    if related is not None:
+        record["related"] = related
+    if resolved_into is not None:
+        record["resolved_into"] = resolved_into
+    if resolves is not None:
+        record["resolves"] = resolves
 
     register_dir = repo_root / register_relative
     register_dir.mkdir(parents=True, exist_ok=True)
-    path = register_dir / f"{claim_id}.yaml"
+    path = register_dir / f"{filename if filename is not None else claim_id}.yaml"
     path.write_text(yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
 
     if commit:
         _run_git(repo_root, "add", "-A")
-        _run_git(repo_root, "commit", "-q", "-m", f"add {claim_id}")
+        _run_git(repo_root, "commit", "-q", "-m", f"add {path.stem}")
 
     return path
+
+
+def write_duplicate_claim(repo_root: Path, claim_id: str, **kwargs) -> tuple[Path, Path]:
+    """SS5's fixture 1: two distinct files both declaring the same id."""
+    first = write_claim(repo_root, claim_id, filename=f"{claim_id}-a", **kwargs)
+    second = write_claim(repo_root, claim_id, filename=f"{claim_id}-b", **kwargs)
+    return first, second
+
+
+def write_malformed_record(repo_root: Path, stem: str, *, register_relative: str = DEFAULT_REGISTER_RELATIVE) -> Path:
+    """SS5.0's fixture 7: a register file with invalid YAML content,
+    written directly (never through `write_claim`, which always produces
+    well-formed YAML)."""
+    register_dir = repo_root / register_relative
+    register_dir.mkdir(parents=True, exist_ok=True)
+    path = register_dir / f"{stem}.yaml"
+    path.write_text("id: [this is not a valid mapping\n", encoding="utf-8")
+    _run_git(repo_root, "add", "-A")
+    _run_git(repo_root, "commit", "-q", "-m", f"add malformed {stem}")
+    return path
+
+
+def write_disposition(
+    repo_root: Path,
+    claim_id: str,
+    *,
+    reviewed_by: str | None = "independent-reviewer",
+    reviewed_date: str | None = "2026-12-13",
+    disposition: str = "acknowledged",
+    acknowledged_paths: list | None = None,
+    acknowledged_upstream_transition: dict | None = None,
+    commit: bool = True,
+) -> Path:
+    """Write one `knowledge/impact-dispositions/<claim_id>.yaml` sidecar,
+    per `planning/phase-02-stage-2.3-implementation-plan.md` SS7.3's
+    content-hash binding rule -- `acknowledged_paths` entries carry real
+    Git blob hashes (`git rev-parse <rev>:<path>`), never commit SHAs."""
+    record: dict = {"claim_id": claim_id, "disposition": disposition}
+    if reviewed_by is not None:
+        record["reviewed_by"] = reviewed_by
+    if reviewed_date is not None:
+        record["reviewed_date"] = reviewed_date
+    if acknowledged_paths is not None:
+        record["acknowledged_paths"] = acknowledged_paths
+    if acknowledged_upstream_transition is not None:
+        record["acknowledged_upstream_transition"] = acknowledged_upstream_transition
+
+    directory = repo_root / "knowledge" / "impact-dispositions"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{claim_id}.yaml"
+    path.write_text(yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
+
+    if commit:
+        _run_git(repo_root, "add", "-A")
+        _run_git(repo_root, "commit", "-q", "-m", f"add disposition for {claim_id}")
+
+    return path
+
+
+def git_blob(repo_root: Path, revision: str, path: str) -> str:
+    """The real Git blob hash for `path` at `revision` -- what every
+    disposition fixture's `reviewed_before_blob`/`reviewed_after_blob`
+    must use (SS7.3), never a commit SHA."""
+    result = subprocess.run(
+        ["git", "rev-parse", f"{revision}:{path}"],
+        cwd=repo_root, check=True, capture_output=True, text=True,
+    )
+    return result.stdout.strip()
+
+
+def git_rev_parse(repo_root: Path, revision: str) -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", revision],
+        cwd=repo_root, check=True, capture_output=True, text=True,
+    )
+    return result.stdout.strip()
 
 
 def write_scope_manifest(
