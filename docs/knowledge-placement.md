@@ -79,10 +79,16 @@ identified and this section was rewritten to stop:
 5. **Mechanism enforced as a required merge condition** — a failure
    mechanically blocks merge (GitHub branch protection / required status
    checks). **Blocks** — by definition, this is the one level that does.
-   **A candidate aggregate check exists in the workflow**, but level 5
-   applies only after GitHub's main-branch rule is configured and tested.
-   See `docs/ci-enforcement-setup.md`; the connected integration cannot
-   independently confirm branch-protection configuration.
+   **`ci-required` is confirmed at level 5**, not merely a candidate:
+   an active GitHub ruleset (`27827763`, confirmed by direct API query,
+   2026-12-13) requires it on `main`, pinned to the `github-actions`
+   App integration, zero bypass actors. Corrected in this round — an
+   earlier version of this entry assumed the connected integration
+   could not read branch-protection configuration at all; that
+   assumption no longer held once actually checked. See
+   `docs/ci-enforcement-setup.md` for the verification command and for
+   the separate point that App-pinning alone does not establish
+   independence from an agent that can edit the workflow file itself.
 6. **Semantic / editorial (manual)** — needs human or independent-agent
    judgement about quality, clarity, or whether a claim is well-supported
    (CONTESTED items in particular). **Advisory only, by design** — never

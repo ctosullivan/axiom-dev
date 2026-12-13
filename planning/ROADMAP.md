@@ -16,7 +16,7 @@ paths; do not duplicate them here.
 | Phase | Outcome | Status | Detail |
 |---|---|---|---|
 | 1 — Foundation | Evidence-based development lifecycle, validator and governance | **Completed** (owner decision 2026-11-22, with recorded qualifications) | [Archive](archive/phase-01/README.md) |
-| 2 — Practical value and reusable template | Demonstrate a complete, evidence-backed Ledgerkit vertical slice; extract a minimal portable package | **Planned** (direction approved; focused contracts require review) | [Phase 2 plan](phase-02-template.md) |
+| 2 — Practical value and reusable template | Demonstrate a complete, evidence-backed Ledgerkit vertical slice; extract a minimal portable package | **In progress** (Stages 2.1–2.2 Completed; Stage 2.3 planning in review; later stages not implemented) | [Phase 2 plan](phase-02-template.md) |
 | 3 — Measured effectiveness and MCP | Deliver a thin, consumer-optional MCP adapter over Phase 2's API and test agent/retrieval strategies with an independent Assure harness | **Proposed** | Below |
 | 4 — Product maturity | Independent adoption, simplification, hardening and evidence-backed release | **Proposed** | Below |
 
@@ -105,8 +105,10 @@ See [the Phase 2 plan](phase-02-template.md) for stage contracts,
 negative cases, non-goals and independent closeout criteria, and that
 plan's own links to the now-concrete Stage 2.1 task plan, adoption
 design, knowledge-API design, measurement design, architecture diagram
-and independent review. This remains a **planned** phase, not an
-implemented package — none of Stage 2.1's BUILD work has started.
+and independent review. This is an **in-progress** phase, not a fully
+implemented package — Stages 2.1 and 2.2 have completed BUILD work
+(see "Archived stages" below); `related()`/`impacted()`, native-register
+integrity checking and the reusable template remain unbuilt.
 
 ## Phase 3 — Experiment-led assurance and MCP adapter (Proposed)
 

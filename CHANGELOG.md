@@ -905,3 +905,36 @@ Phase 2 itself remains **not** marked Completed. Stage 2.3 remains
 **unauthorised and unstarted** beyond the focused plan already
 prepared. This closeout PR (#10) requires its own, separate merge
 approval, not granted by this confirmation.
+
+## Repository reconciliation (2026-12-13)
+
+### Fixed
+
+- `planning/CONTEXT.md` still described [PR #10](https://github.com/ctosullivan/axiom-dev/pull/10)
+  as awaiting merge; it merged 2026-11-29 (merge commit `58b680c`).
+  Corrected, with `axiom-dev#9` noted explicitly as still open.
+- `README.md` and `planning/ROADMAP.md`'s Phase overview table still
+  described Phase 2 as "Planned"/"none of Stage 2.1's BUILD work has
+  started," despite Stages 2.1 and 2.2 both being Completed and merged.
+  Corrected to "In progress."
+- `docs/ci-enforcement-setup.md` and `docs/knowledge-placement.md`
+  both asserted that branch-protection configuration could not be
+  read and that `ci-required`'s enforcement class was candidate-only
+  (level 4). **Confirmed by direct inspection this round**: an active
+  GitHub ruleset (`27827763`, "Protect main - Required CI") already
+  requires `ci-required` on `main`, pinned to the `github-actions` App
+  (`integration_id: 15368`), zero bypass actors — genuinely level 5
+  (mechanically required for merge), not level 4. Both documents
+  corrected, with an added, explicit caveat that App-pinning alone
+  does not establish independence from an agent able to edit the
+  workflow file itself — the motivating gap for the protected-oracle
+  proposal below.
+
+### Verified, unchanged
+
+- `axiom-dev#9` (the `native_adapter.translate()` precedence defect)
+  remains open, exactly as previously recorded; not fixed by this
+  round.
+- Ledgerkit's own repository, PRs and CI were not re-inspected this
+  round beyond what Stage 2.2's closeout already recorded; nothing
+  here implies new findings there.

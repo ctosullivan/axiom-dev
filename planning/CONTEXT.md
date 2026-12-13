@@ -11,7 +11,8 @@ Keep this concise and current; preserve completed-phase history under
 archive and original Phase 2 direction. Historical acceptance limitations
 remain in [the qualification record](../evidence/phase-1-owner-acceptance.md).
 
-**Phase 2 — Planned, not in implementation. Stage 2.1 Completed**
+**Phase 2 — In progress (Stages 2.1 and 2.2 completed, Stage 2.3 planning
+in review; later stages not implemented). Stage 2.1 Completed**
 (owner decision 2026-11-25, following the merge of
 [PR #4](https://github.com/ctosullivan/axiom-dev/pull/4) —
 [archive](archive/phase-02-stage-2.1/README.md)). **Stage 2.2
@@ -78,8 +79,8 @@ dependency or the project's purpose.
   Python 3.8/3.9 CI legs to `ubuntu-24.04` after a GitHub runner-image
   change, unrelated to this migration). Post-merge: 935 Ledgerkit
   tests pass, all 5 Python CI legs green, `pyproject.toml` unchanged.
-- **Stage 2.2 independent closeout, now owner-confirmed Completed
-  (2026-11-30), with three qualifications.** All six
+- **Stage 2.2 independent closeout, owner-confirmed Completed
+  (2026-11-30), with three qualifications, and merged.** All six
   `planning/phase-02-stage-2.2-plan.md` §4 acceptance criteria
   re-verified directly against the merged state (not either prior
   session's summary); a fresh-context subagent acceptance test and a
@@ -88,19 +89,48 @@ dependency or the project's purpose.
   own stronger §C.3 criterion (a genuinely new Claude Code session)
   was not demonstrated by either repository, and is recorded as such,
   not passed under that stricter reading. `axiom-dev#9` (a real,
-  confirmed-latent precedence bug in the pinned `native_adapter.py`)
-  assessed as non-blocking and accepted as deferred **on condition it
-  is fixed, with a regression test, in Stage 2.3 before any stronger
-  assurance gating**. Full detail:
+  confirmed-latent precedence bug in the pinned `native_adapter.py`,
+  **still open**) assessed as non-blocking and accepted as deferred
+  **on condition it is fixed, with a regression test, in Stage 2.3
+  before any stronger assurance gating**. Full detail:
   `planning/archive/phase-02-stage-2.2/README.md`,
-  `planning/retros/phase-02-stage-2.2.md`. PR #10 carries these
-  closeout changes; the next step is final CI/Codex verification and
-  then a **separate** merge approval — this confirmation marks the
-  stage, it does not itself merge the PR. A focused, not-yet-authorised
-  Stage 2.3 plan has been prepared separately
-  (`planning/phase-02-stage-2.3-plan.md`), prioritising deterministic
-  integrity/drift detection first, then meaningful Ledgerkit
-  dogfooding, per the owner's stated sequencing.
+  `planning/retros/phase-02-stage-2.2.md`. [PR #10](https://github.com/ctosullivan/axiom-dev/pull/10)
+  carried these closeout changes and **merged 2026-11-29, merge commit
+  `58b680c896b9dd6f4e98bcdd65db2807079260e8`** — corrected in this
+  round; an earlier version of this file still described it as
+  awaiting merge after the merge had already happened. A focused,
+  not-yet-authorised Stage 2.3 requirements plan
+  (`planning/phase-02-stage-2.3-plan.md`) and its implementation-ready
+  successor (`planning/phase-02-stage-2.3-implementation-plan.md`,
+  this round) exist, prioritising deterministic integrity/drift
+  detection first, then meaningful Ledgerkit dogfooding, per the
+  owner's stated sequencing. Neither is authorised for BUILD.
+- **This round (2026-12-13): repository reconciliation, a proposed
+  protected-oracle roadmap refinement, and Stage 2.3's
+  implementation-ready plan.** Reconciled this file's stale PR #10
+  status (above) and `docs/ci-enforcement-setup.md`'s stale
+  branch-protection claim (below) against direct inspection, not
+  carried-over summary. Proposed: inserting a protected
+  independent-oracle standard (candidate Stage 2.4a) between Ledgerkit
+  dogfooding and template extraction, and naming a candidate second
+  template consumer (ShinyLab) for Stage 2.6 — both **proposals
+  awaiting owner approval**, recorded in
+  `planning/phase-02-roadmap-refinement-protected-oracle.md`, not yet
+  adopted as the accepted sequencing. Full detail below and in that
+  file.
+- **Confirmed by direct inspection this round: `main` already carries
+  an active GitHub ruleset** ("Protect main - Required CI", id
+  `27827763`, created 2026-11-22) requiring the `ci-required` status
+  check, pinned to the GitHub Actions app (`integration_id: 15368`),
+  with zero bypass actors — `docs/ci-enforcement-setup.md`'s prior
+  "branch-protection read permission unavailable" note was stale; this
+  is now mechanically enforced, not merely procedural. It does **not**
+  establish oracle independence from the implementing agent: the same
+  `integration_id` publishes every workflow in this repository, so an
+  agent with write access to `.github/workflows/` could edit the
+  workflow itself and still satisfy the same pinned check — this exact
+  gap is the protected-oracle proposal's motivation (see
+  `planning/phase-02-stage-2.4a-protected-oracle-design.md`).
 - Phase 2's `related`/`impacted` API, native-register identity/
   reference integrity checking, and the reusable template **do not
   yet exist**; do not imply they have been implemented. They are
@@ -126,18 +156,18 @@ dependency or the project's purpose.
 sets the accepted Phase 2/3 direction. This roadmap refinement changes
 **sequencing and proposed scope, not the accepted architectural decision**.
 
-**Next action:** the repository owner confirmed Stage 2.2 Completed on
-2026-11-30, with the three qualifications recorded above and in the
-archive entry — per `docs/development-lifecycle.md`'s phase-acceptance
-procedure (an agent prepares, a human confirms). `planning/ROADMAP.md`'s
-Stage 2.2 row and `planning/archive/README.md`'s "Archived stages"
-list are both updated to reflect that confirmation in this same round.
-**The closeout PR (#10) itself is not yet merged** — documentation
-validation, required CI and a final native Codex review on the
-qualification updates are the next step, after which PR #10 requires
-a **separate** merge approval before merging. **Phase 2 itself is not
-marked Completed**, and **Stage 2.3 remains unauthorised and
-unstarted** — only a focused, independently reviewable plan for it has
-been prepared (`planning/phase-02-stage-2.3-plan.md`), prioritising
-deterministic integrity and drift detection first, then meaningful
-Ledgerkit dogfooding, per the owner's explicit sequencing preference.
+**Next action:** this round's planning PR proposes a protected-oracle
+roadmap refinement (candidate Stage 2.4a, candidate Stage 2.6
+ShinyLab adoption) and an implementation-ready Stage 2.3 plan for
+owner review. **None of this is self-authorising.** The owner must
+separately decide: (1) whether to merge this planning PR; (2) whether
+to adopt the proposed roadmap refinement as the accepted sequencing;
+(3) whether to authorise Stage 2.3 BUILD; (4) whether any protected-
+oracle governance or infrastructure change proceeds. **Phase 2 itself
+is not marked Completed. Stage 2.3 remains unauthorised and
+unstarted** — an implementation-ready plan now exists
+(`planning/phase-02-stage-2.3-implementation-plan.md`) but requires
+independent review and explicit approval before BUILD starts, per
+`AGENTS.md` §2/§11, the same gate every prior Phase 2 stage used.
+**No new stage has been marked Completed, implemented or merged by
+this round.**
