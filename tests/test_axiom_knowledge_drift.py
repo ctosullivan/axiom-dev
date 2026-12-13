@@ -509,6 +509,88 @@ class CandidateHeadIsRevisionAwareTests(DriftTestCase):
             any(f.get("check") == "malformed_record" for f in report_malformed.integrity_findings)
         )
 
+    def test_uncommitted_reference_removal_does_not_silently_pass(self):
+        """Codex finding, PR #12 commit 4bf81dc: HEAD matching
+        candidate_head is not enough -- an *uncommitted* removal of the
+        flagged reference must not bypass the check just because HEAD
+        itself still names the real, committed, flagged state."""
+        sup.write_claim(self.repo, "LK-D-036", implementation=["pkg/dirty.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/dirty.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        _commit_file(self.repo, "pkg/dirty.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        # Uncommitted: remove the claim's own reference to the changed
+        # path, without committing it.
+        sup.write_claim(self.repo, "LK-D-036", implementation=[], tests=[], commit=False)
+        with self.assertRaises(drift.RevisionError):
+            drift.run_check_drift(str(self.repo), base, head)
+
+    def test_untracked_disposition_does_not_silently_pass(self):
+        """Codex finding, PR #12 commit 4bf81dc: an untracked (never
+        committed) disposition sidecar must not be able to clear a
+        finding -- it is not part of candidate_head's own committed
+        state."""
+        sup.write_claim(self.repo, "LK-D-037", implementation=["pkg/dirty2.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/dirty2.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/dirty2.py")
+        _commit_file(self.repo, "pkg/dirty2.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        after_blob = sup.git_blob(self.repo, head, "pkg/dirty2.py")
+        sup.write_disposition(
+            self.repo, "LK-D-037",
+            acknowledged_paths=[{"path": "pkg/dirty2.py", "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob}],
+            commit=False,
+        )
+        with self.assertRaises(drift.RevisionError):
+            drift.run_check_drift(str(self.repo), base, head)
+
+    def test_axiom_local_event_log_is_not_treated_as_dirty(self):
+        """The dirty-tree guard must not false-positive on the
+        by-design .axiom-local/events.jsonl side effect every prior
+        api.impacted() call writes -- otherwise every check-drift call
+        after the first one in a given checkout would spuriously fail
+        closed."""
+        sup.write_claim(self.repo, "LK-D-038", implementation=[], tests=[])
+        # A prior call writes the event log as an untracked side effect.
+        drift.run_check_drift(str(self.repo), self.base, "HEAD")
+        self.assertTrue((self.repo / ".axiom-local" / "events.jsonl").exists())
+        # A second call must not be rejected as "dirty" because of it.
+        report = drift.run_check_drift(str(self.repo), self.base, "HEAD")
+        self.assertFalse(report.has_findings)
+
+    def test_identity_check_ignores_nested_examples_directory(self):
+        """Codex finding, PR #12 commit 4bf81dc: a file in a nested
+        subdirectory of the register (an examples/ convention neither
+        register loader ever descends into) changing its own id field
+        must not be reported as identity_changed -- it was never part
+        of the register in the first place."""
+        nested = self.repo / sup.DEFAULT_REGISTER_RELATIVE / "examples" / "example.yaml"
+        nested.parent.mkdir(parents=True, exist_ok=True)
+        nested.write_text("id: EXAMPLE-1\narea: demo\nkind: compatible\n", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "add nested example")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        nested.write_text("id: EXAMPLE-2\narea: demo\nkind: compatible\n", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "change nested example id")
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertEqual([f for f in report.obligation_findings if f.get("check") == "identity_changed"], [])
+
+    def test_malformed_acknowledged_paths_entry_does_not_crash_or_silently_pass(self):
+        """Codex finding, PR #12 commit 4bf81dc: a disposition whose
+        acknowledged_paths entries are not well-formed mappings must be
+        reported as malformed, never crash (AttributeError) nor pass
+        silently because the shape was never actually validated."""
+        sup.write_claim(self.repo, "LK-D-039", implementation=["pkg/shape.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/shape.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        _commit_file(self.repo, "pkg/shape.py", "def func(): return 1\n")
+        sup.write_disposition(self.repo, "LK-D-039", acknowledged_paths=["pkg/shape.py"])
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        report = drift.run_check_drift(str(self.repo), base, head)
+        self.assertTrue(any(f.get("check") == "malformed_disposition" and f.get("claim_id") == "LK-D-039" for f in report.obligation_findings))
+
 
 class CliExitCodeTests(DriftTestCase):
     def test_exit_0_clean(self):

@@ -1505,3 +1505,39 @@ Four findings, all confirmed real:
 
 Contract clause 12 corrected to match. 254/254 tests pass. Codex
 review requested again on the new head.
+
+## PR A corrective round: native Codex review, commit 4bf81dc (2026-12-13)
+
+Three further findings, all confirmed real:
+
+- **The working-tree-matches-`candidate_head` guard checked commit
+  identity only.** `HEAD` resolving to `candidate_head` does not mean
+  `api.impacted()`/`_load_dispositions()` (direct filesystem reads)
+  actually see `candidate_head`'s own committed content: an
+  uncommitted removal of a flagged reference, or an untracked (never
+  committed) disposition sidecar, bypassed the check entirely despite
+  `HEAD` matching. Fixed: `run_check_drift` now also fails closed on
+  any staged/unstaged/untracked change (`git status --porcelain`),
+  with one deliberate exclusion -- `.axiom-local/events.jsonl`, the
+  by-design local event-log side effect every prior `api.impacted()`
+  call writes, which would otherwise make every *second*
+  `check-drift` call in a given checkout spuriously fail closed.
+- **`check_identity_changes`'s register-path filter was a prefix
+  match**, admitting a file in a nested `examples/` subdirectory that
+  neither register loader in this module ever descends into. Fixed to
+  require a direct child of the register directory, matching
+  `load_register_index_at_revision`'s own "no nested descent"
+  convention exactly.
+- **A disposition's `acknowledged_paths`/`acknowledged_upstream_transition`
+  shape was never validated** before being treated as well-formed --
+  a bare-string entry either passed silently (nothing yet to compare
+  it against) or raised an uncaught `AttributeError` the moment a real
+  finding needed checking against it. Fixed: shape-validated in
+  `_disposition_is_malformed` before any downstream `.get()` call.
+
+Six new regression tests added, two for each finding (both failure
+directions for the dirty-tree guard, a positive confirmation the
+event-log exclusion itself doesn't regress the guard, the nested-
+examples non-match, and the malformed-shape case). Contract updated
+(clauses 13, 15 revised; new clause 16). 259/259 tests pass. Codex
+review requested again on the new head.

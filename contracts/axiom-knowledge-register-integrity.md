@@ -205,6 +205,13 @@ without redesign:
       what Git reports as the same path (no rename detected) is an
       `identity_changed` finding — a condition the ordinary duplicate-
       ID scan (A.2) cannot see, since nothing is actually duplicated.
+      **Scoped to a direct child of the register directory only** (not
+      a prefix match against the whole register path) — a file in a
+      nested `examples/` subdirectory, which neither register loader
+      in this contract ever descends into, must not be reported as
+      `identity_changed` merely for happening to live under the same
+      top-level path (found by native Codex review of PR #12, commit
+      `4bf81dc`, with a real fixture).
 14. **Exit codes** (this subcommand's own convention, distinct from
     `get`/`find`'s 0/1/2): `0` — ran to completion, no finding at all.
     `1` — ran to completion, at least one integrity or obligation
@@ -223,7 +230,32 @@ without redesign:
     snippet) satisfies this by pinning `actions/checkout@v4`'s `ref:`
     explicitly — this rule makes that precondition an enforced
     invariant of the tool itself, not only an assumption about how CI
-    happens to be configured.
+    happens to be configured. **`HEAD` matching alone is not
+    sufficient** (found by native Codex review of PR #12, commit
+    `4bf81dc`, with two real fixtures): `run_check_drift` additionally
+    verifies the working tree has no staged, unstaged, or untracked
+    change at all (`git status --porcelain`), failing closed
+    identically on a mismatch — an *uncommitted* removal of a flagged
+    reference, or an *untracked* disposition sidecar that was never
+    committed, is otherwise invisible to `HEAD`-based resolution but
+    fully visible to `api.impacted()`/`_load_dispositions()`'s own
+    direct filesystem reads. The one deliberate exclusion from this
+    check is `events.EVENTS_RELATIVE_PATH`
+    (`.axiom-local/events.jsonl`), the by-design local event-log side
+    effect every prior `get`/`find`/`impacted` call writes — treating
+    it as "dirty" would make every `check-drift` call after the first
+    one in a given checkout spuriously fail closed.
+16. **Disposition shape validation.** A disposition whose
+    `acknowledged_paths` contains an entry that is not itself a mapping
+    with a string `path` and both blob-hash keys present, or whose
+    `acknowledged_upstream_transition` (if present) is not a mapping,
+    is itself a `malformed_disposition` finding — checked before
+    anything downstream treats an entry as well-formed. Found by the
+    same review round: a bare-string entry (e.g.
+    `acknowledged_paths: [pkg/mod.py]` instead of a list of mappings)
+    previously either passed silently (nothing yet to compare it
+    against) or raised an uncaught `AttributeError` the moment a real
+    finding did need checking against it.
 
 ## Non-goals / disclosed limitations
 

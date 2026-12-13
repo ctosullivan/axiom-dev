@@ -92,6 +92,42 @@ def _is_ancestor(repo_root: Path, a: str, b: str) -> bool:
     return result.returncode == 0
 
 
+def _working_tree_is_dirty(repo_root: Path) -> bool:
+    """True if there is any staged, unstaged, or untracked change at
+    all -- **excluding** `events.EVENTS_RELATIVE_PATH`
+    (`.axiom-local/events.jsonl`), the by-design local event-log
+    artifact every `get`/`find`/`impacted`/`task-start` call writes as
+    a side effect (`planning/phase-02-stage-2.2-plan.md` SS2a.3) and
+    which is never meant to be committed; treating it as "dirty" would
+    make every `check-drift` call after the first one in a given
+    checkout spuriously fail closed. `HEAD` matching `candidate_head`
+    is not, by itself, enough to guarantee `api.impacted()`/
+    `_load_dispositions()` (both direct filesystem reads) see exactly
+    `candidate_head`'s own committed content -- an uncommitted edit, or
+    an untracked disposition sidecar that was never committed at all,
+    would be invisible to `HEAD`-based resolution but fully visible to
+    a raw filesystem read. Found by native Codex review of PR #12,
+    commit 4bf81dc, with a real fixture showing both directions
+    (removing a reference without committing; adding an untracked
+    disposition)."""
+    from .events import EVENTS_RELATIVE_PATH
+
+    # An entirely untracked directory is reported by its own path alone
+    # (e.g. ".axiom-local/", no filename) -- a prefix check against the
+    # *file's* own path would miss that shape entirely.
+    events_dir_prefix = EVENTS_RELATIVE_PATH.rsplit("/", 1)[0] + "/"
+
+    result = _git(repo_root, "status", "--porcelain")
+    for line in result.stdout.splitlines():
+        if not line.strip():
+            continue
+        path = line[3:].strip()
+        if path == EVENTS_RELATIVE_PATH or path.startswith(events_dir_prefix):
+            continue
+        return True
+    return False
+
+
 def resolve_revisions(repo_root: Path, base_ref: str, candidate_head: str) -> str:
     """SS7.1: resolves both revisions and returns their merge-base --
     which is what every subsequent diff/snapshot in this module actually
@@ -360,7 +396,20 @@ def check_identity_changes(
     with its own `old_path`, a different condition)."""
     findings: list[dict] = []
     for change_type, path, _old_path in _diff_name_status(repo_root, merge_base, candidate_head):
-        if change_type != "modified" or not path.startswith(f"{register_relative}/"):
+        # Direct child of register_relative only, and a real register
+        # file -- matching load_register_index_at_revision's own "no
+        # nested descent" convention exactly. A prefix-only
+        # `path.startswith(f"{register_relative}/")` check (the
+        # original version) would wrongly admit a nested examples/
+        # subdirectory file neither register loader ever considers
+        # part of the register at all -- found by native Codex review
+        # of PR #12, commit 4bf81dc, with a real fixture.
+        if change_type != "modified":
+            continue
+        if not path.endswith(REGISTER_FILE_SUFFIX):
+            continue
+        parent, _, name = path.rpartition("/")
+        if parent != register_relative or not name:
             continue
         base_native = _show_yaml(repo_root, merge_base, path)
         head_native = _show_yaml(repo_root, candidate_head, path)
@@ -443,6 +492,26 @@ def _disposition_is_malformed(disposition: dict) -> bool:
     if status not in _VALID_DISPOSITION_STATUSES:
         return True
     if status == "waived" and not disposition.get("waiver_scope"):
+        return True
+
+    # Shape-validate acknowledged_paths/acknowledged_upstream_transition
+    # before anything downstream calls .get() on an entry assuming it
+    # is a mapping -- a bare-string or otherwise malformed entry (e.g.
+    # `acknowledged_paths: [pkg/mod.py]` instead of a list of mappings)
+    # previously either passed silently (nothing to compare against,
+    # no finding raised) or raised AttributeError once a real finding
+    # did need checking against it. Found by native Codex review of
+    # PR #12, commit 4bf81dc, with both a clean-report and a
+    # crashing-comparison real fixture.
+    for entry in disposition.get("acknowledged_paths") or []:
+        if not isinstance(entry, dict):
+            return True
+        if not isinstance(entry.get("path"), str) or not entry["path"]:
+            return True
+        if "reviewed_before_blob" not in entry or "reviewed_after_blob" not in entry:
+            return True
+    transition = disposition.get("acknowledged_upstream_transition")
+    if transition is not None and not isinstance(transition, dict):
         return True
     return False
 
@@ -532,6 +601,14 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
             "the working tree directly and cannot be evaluated safely against a "
             "candidate_head that is not actually checked out -- check out "
             "candidate_head explicitly before invoking check-drift"
+        )
+    if _working_tree_is_dirty(resolved_repo_root):
+        raise RevisionError(
+            "working tree has uncommitted or untracked changes; api.impacted() and "
+            "disposition-sidecar reads are direct filesystem reads and cannot be "
+            "evaluated safely against a dirty working tree, even when HEAD itself "
+            "matches candidate_head -- commit or discard local changes before "
+            "invoking check-drift"
         )
 
     dispositions, obligation_findings = _load_dispositions(resolved_repo_root)
