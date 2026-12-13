@@ -733,12 +733,29 @@ base SHA.
 - `push`-triggered run (direct push to `main`): `base_ref` =
   `github.event.before`; `candidate_head` = `github.sha` (this event
   type's `github.sha` is the real pushed commit, not a synthetic one —
-  unaffected by the `pull_request`-specific caveat above). On an
-  ordinary fast-forward push, `merge-base(before, after) == before`,
-  so this reduces to the same comparison already specified; computing
-  it via `git merge-base` regardless, rather than assuming
-  fast-forward, costs nothing and covers the rare non-fast-forward
-  case (a force-push) without a separate code path.
+  unaffected by the `pull_request`-specific caveat above). **Explicit
+  fast-forward check, corrected after a further owner finding
+  (`planning/prompts/012-stage-2.3-implementation-authorisation.md`)**
+  — the prior draft silently computed `git merge-base` regardless and
+  assumed this "covers the rare non-fast-forward case... without a
+  separate code path." That is not actually safe: if `before` is not
+  an ancestor of `after` (a force-push that rewrote history), their
+  merge-base can be an arbitrarily older common ancestor, and a diff
+  against it would silently attribute a potentially large, unrelated
+  span of rewritten history to "this push's changes" — the same
+  misattribution risk Finding 2 named for a divergent PR base,
+  recurring in a different shape, not actually prevented by computing
+  *some* merge-base without checking what it means. **Fixed**: before
+  building any change record, `check-drift` verifies `base_ref` is
+  an ancestor of `candidate_head` (`git merge-base --is-ancestor
+  base_ref candidate_head`); if not, it **rejects the comparison
+  outright** (exit 2, §8.2 — "unsupported non-fast-forward update,"
+  not a change record built from a misleading merge-base) rather than
+  silently proceeding. An ordinary fast-forward push passes this check
+  trivially (`merge-base(before, after) == before` exactly when
+  `before` is an ancestor of `after`); only a genuine force-push is
+  rejected, and rejection is the correct, fail-closed behaviour for a
+  case this plan has no evidence-preserving way to interpret safely.
 - **Checkout/read consistency, the second half of Finding 2**: the
   workflow's `actions/checkout@v4` step must check out
   `candidate_head` **explicitly** (`with: { ref:
@@ -899,6 +916,31 @@ beyond what `AGENTS.md` §11 already lists, since a waiver here is a
 knowledge-affecting commit like any other, not a governance or
 phase-completion action.
 
+**Known replay limitation, disclosed explicitly per a further owner
+finding** (`planning/prompts/012-stage-2.3-implementation-authorisation.md`):
+the binding is to `(claim_id, path, before_blob, after_blob)` —
+**claim and dependency identity, plus content**, together, as that
+finding asks. It is still not immune to **content replay**: if a
+path's content is changed away from a reviewed state and later
+changed *back* to exactly that same content (e.g. edited, then
+reverted), a disposition that reviewed the original `before_blob ->
+after_blob` transition will match again, even though a human reviewer
+never actually looked at this second, independent transition — Git's
+own content-addressing cannot distinguish "the same bytes, reviewed
+once" from "the same bytes, arrived at independently a second time."
+**Accepted as a disclosed, bounded limitation, not fixed this round**:
+closing it would require either a monotonically increasing
+disposition-use counter (one-time-use acknowledgements, a real
+behaviour change to how dispositions are intended to be reused across
+a legitimately unrelated later PR that happens to touch the same
+line) or binding to a full ordered history hash rather than pointwise
+content — both disproportionate to the actual risk (a deliberate
+revert-then-revert-back on a path specifically to replay an old
+disposition is a narrow, contrived case, not the ordinary workflow
+this mechanism exists to support), and neither requested by name in
+any of this plan's governing prompts. Named here so a future stage
+does not have to rediscover it.
+
 **What a disposition file does and does not prove, stated explicitly
 after independent review** — mirroring the same disclosure
 `planning/phase-02-knowledge-api-design.md` §3b already makes for
@@ -948,15 +990,30 @@ tree checkout — and builds a **base-vs-head obligation diff**:
 
 - For every `(claim_id, path)` dependency pair present in the
   merge-base register (from any claim's `implementation[]`/`tests[]`/
-  `evidence[].ref`), if `path` appears among the changed/deleted paths
-  in this change set **and** that exact pair is no longer present in
-  the `candidate_head` register (because the claim was deleted, or the
+  `evidence[].ref`), if that exact pair is no longer present in the
+  `candidate_head` register (because the claim was deleted, or the
   claim survives but no longer references `path`), this is flagged as
-  requiring disposition — reason `"dependency relationship removed
-  while the dependency itself changed; requires reconciliation"` —
-  **exactly like an ordinary `impacted()` finding for disposition
-  purposes (§7.3's binding rule applies identically), not a new kind
-  of gate**.
+  requiring disposition — **unconditionally, whether or not `path`
+  itself also appears among the changed/deleted paths in this change
+  set**. **Corrected after a further owner finding
+  (`planning/prompts/012-stage-2.3-implementation-authorisation.md`)**:
+  the original wording
+  required `path` to *also* have changed in the same window, which
+  misses the actual attack surface entirely — an agent could remove a
+  claim's reference to `path` in one PR with the dependency file
+  itself untouched (nothing to flag, since `path` isn't in that
+  change set), then edit `path` freely in a *later*, separate PR,
+  where no claim references it any more and nothing in either PR's
+  own window ever saw both halves together. **Fixed**: removing a
+  dependency relationship is itself always a disposition-requiring
+  event, reason `"dependency relationship removed or reassigned;
+  requires reconciliation, whether or not the dependency's own
+  content also changed in this revision range"` — this closes the
+  two-PR evasion at the point it actually happens (the removal
+  itself), rather than trying to retroactively correlate it with a
+  later, unrelated PR's own diff. **Exactly like an ordinary
+  `impacted()` finding for disposition purposes (§7.3's binding rule
+  applies identically), not a new kind of gate.**
 - A claim present at the merge-base but **absent entirely** at
   `candidate_head` (deleted, not superseded via `resolved_into`) is
   itself flagged, reason `"claim removed; requires an explicit
@@ -1131,8 +1188,9 @@ diagnostics):
   on stdout names exactly what was found; nothing here implies a
   semantic verdict (§7.5's closing paragraph).
 - `2` — could not run to completion at all (an unresolvable
-  `base_ref`/`candidate_head`/merge-base, a malformed invocation, a
-  crash reading the register). CI fails identically to exit `1` from
+  `base_ref`/`candidate_head`/merge-base, a non-fast-forward update
+  rejected per §7.1's ancestor check, a malformed invocation, a crash
+  reading the register). CI fails identically to exit `1` from
   the pipeline's point of view, but a human reading the log can
   distinguish "a real violation was found" from "the tool itself
   failed" — the same diagnostic-clarity goal Finding D's "actionable
@@ -1205,7 +1263,7 @@ Dev's own `ci-required` gate.
 Each states the requirement, starting fixture, independently
 established expected outcome, verification method, required evidence,
 and failure condition — per the authorising prompt's own format.
-**AC1–AC16, AC19–AC20, AC29–AC31, AC34–AC45 are behavioural** (a specific
+**AC1–AC16, AC19–AC20, AC29–AC31, AC34–AC47 are behavioural** (a specific
 code output, independently runnable and falsifiable without
 interpretation); **AC17–AC18, AC21, AC32–AC33 are process criteria**
 (that a review/acceptance-test/integration/documentation activity
@@ -1262,6 +1320,8 @@ disposition/waiver fixture.
 | AC43 | Claim deleted outright — obligation retained, distinct from correct supersession | A claim file deleted with no `resolved_into`/`resolves` record anywhere | §7.4 flags the deletion itself; `check-drift` exits 1 | Integration test | Test output | Exits 0, or the same deletion via a correct supersession pair is wrongly also flagged (false positive on the legitimate case) |
 | AC44 | Unresolved local reference fails unconditionally, independent of any `impacted()` finding — **added after prompt 011's Finding 4** | A claim with a genuinely broken `implementation[]` reference (fails §5.5.1's normalisation fallback too); the change set touches an unrelated file only | `check_unresolved_references` flags it; `check-drift` exits 1 despite `impacted()` returning `[]` | Integration test | Test output | Exits 0 because nothing in the change set happened to trigger `impacted()` — exactly Finding 4's own named gap |
 | AC45 | Historical `pinned_at` evidence validated against its own pin, not current `HEAD` | An `evidence[]` item with an explicit `pinned_at` naming an older revision at which its `ref` existed but no longer does at `candidate_head` | `check_unresolved_references` validates against `pinned_at`, not `candidate_head` — no failure | Integration test | Test output | Failure reported because the check validated against `candidate_head` instead of the evidence's own stated pin — a boundary case Finding 4's own table names explicitly |
+| AC46 | Two-PR dependency-removal evasion closed — **added after prompt 012's "dependency removal" finding** | Real two-PR Git fixture: PR 1 removes a claim's `implementation[]` reference to `dep.py` with `dep.py` itself untouched (merged); PR 2, later, edits `dep.py` freely, now referenced by no claim | `check-drift` flags PR 1 itself (reference removed, no disposition, §7.4's unconditional rule) — the obligation is caught at removal time, before PR 2 can ever exploit the gap | Integration test, real Git commits across two sequential merges | Test output for both PRs | PR 1 passes with no disposition required (the exact evasion this finding names), confirming the obligation was never raised at the only point it could have been |
+| AC47 | Non-fast-forward push rejected, not silently misattributed — **added after prompt 012's "Git comparison" finding** | A real disposable repository: a force-push to the evaluated branch such that the previous `before` SHA is no longer an ancestor of the new `after` SHA | `check-drift` exits 2 ("unsupported non-fast-forward update"), building no change record at all | Integration test, real Git commits (actual history rewrite + force-push semantics, reproduced locally) | Test output | `check-drift` silently computes a merge-base against an unrelated common ancestor and reports a misleading diff instead of rejecting the comparison |
 
 ## 10. Documentation consistency (Finding E)
 
@@ -1637,6 +1697,32 @@ that prompt's own explicit instruction:
   (neither previously represented at all); §11's delivery sequence
   states the contract-first sequencing explicitly; AC ranges in §11
   corrected to include AC34–AC45.
+
+**Round 7** (`planning/prompts/012-stage-2.3-implementation-authorisation.md`,
+three further targeted findings on the same material, each fixed) —
+
+- **Dependency removal**: §7.4's own rule required the dependency's
+  *content* to also change in the same window before a removed
+  reference was flagged — missing the actual attack surface entirely,
+  since removing the reference alone (dependency file untouched) and
+  editing the dependency later, in a separate PR, would evade both
+  halves of the old rule. **Fixed**: removing a dependency
+  relationship is now unconditionally disposition-requiring, closing
+  the gap at the point it actually happens. AC46 added.
+- **Git comparison**: computing a merge-base unconditionally for a
+  `push` event, without checking what it meant, was not actually safe
+  against a force-push — a non-ancestor `before` can produce an
+  arbitrarily old, misleading merge-base. **Fixed**: an explicit
+  ancestor check now rejects (exit 2) a non-fast-forward update
+  outright rather than silently building a change record from it. AC47
+  added.
+- **Disposition binding**: already bound to claim identity, dependency
+  identity and content together (§7.3, round 6) — the one gap named
+  this round was an undisclosed **replay** limitation (reverting
+  content to a previously-reviewed state can replay an old
+  disposition). Disclosed explicitly as an accepted, bounded
+  limitation, not fixed — closing it would require machinery
+  disproportionate to the narrow, contrived risk it addresses.
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);

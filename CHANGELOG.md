@@ -1312,3 +1312,20 @@ This is this PR's sixth corrective round overall, and the first
 authorised to also resolve the historical-ID-reuse deferral and adopt
 the roadmap refinement. Not yet merged; not yet re-reviewed this
 round.
+
+## Three further targeted fixes (2026-12-13, prompt 012)
+
+- Dependency removal now unconditionally requires disposition — the
+  prior rule also required the dependency's content to change in the
+  same window, missing a two-PR evasion (remove the reference in PR
+  1 with the file untouched, edit the file freely in PR 2). AC46
+  added.
+- Push-triggered `check-drift` runs now explicitly reject a
+  non-fast-forward update (exit 2) rather than silently computing a
+  merge-base against an unrelated, misleadingly old common ancestor.
+  AC47 added.
+- Disposition binding's one remaining gap (content replay via
+  revert-then-revert-back) is now explicitly disclosed as an
+  accepted, bounded limitation rather than left unstated.
+
+Not yet re-reviewed this round.
