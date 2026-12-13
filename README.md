@@ -10,12 +10,15 @@ across successive, disconnected development sessions.
 > Its [archive](planning/archive/phase-01/README.md) preserves the
 > [independent closeout](evidence/phase-1-final-closeout.md) and
 > [outstanding qualifications](evidence/phase-1-owner-acceptance.md).
-> **Phase 2 is planned, not implemented**: select one meaningful
-> Ledgerkit/hledger compatibility task, specify an independent behavioural
-> oracle, and dogfood the full development lifecycle. Build only the
-> necessary comparative wiki, stable claim IDs, small Git/file-backed
-> read-only knowledge API and deterministic CI impact checks; then
-> extract a reusable template and test clean adoption.
+> **Phase 2 is in progress**: Stage 2.1 (independent Ledgerkit/hledger
+> behavioural oracle) and Stage 2.2 (minimal comparative knowledge —
+> `get`/`find` against Ledgerkit's real compat-register) are both
+> Completed by owner decision, with recorded qualifications. Stage 2.3
+> (deterministic integrity, drift and `related`/`impacted`) is
+> **In progress** — BUILD authorised by owner decision, 2026-12-13
+> (`planning/prompts/011-...md`, `012-...md`); not yet Completed, and
+> Implementation PR A's own merge remains a separate, later approval.
+> The reusable template and clean adoption remain later stages.
 > **Phase 2 does not A/B test the template.**
 > Phase 3 delivers a thin MCP adapter (required to build, optional for
 > consumers) and hypothesis-driven Assure evaluation of agent/retrieval
@@ -97,7 +100,7 @@ for how to propose and land a change.
 | `CLAUDE.md` | Claude Code–specific adaptations of `AGENTS.md`. |
 | `CONTRIBUTING.md` | How to propose, implement and land a change. |
 | `CHANGELOG.md` | Human-readable record of notable changes. |
-| `planning/ROADMAP.md` | Concise phase status: Phase 1 completed; Phase 2 template work planned; Phases 3–4 proposed. |
+| `planning/ROADMAP.md` | Concise phase status: Phase 1 completed; Phase 2 in progress (Stages 2.1–2.2 completed, Stage 2.3 BUILD authorised and in progress); Phases 3–4 proposed. |
 | `planning/CONTEXT.md` | Current phase, latest work, and the next concrete action. |
 | `planning/phase-01-foundation.md` | Canonical historical Phase 1 plan, stages and amendments (unchanged by archiving). |
 | `planning/phase-02-template.md` | Proposed evidence-first Phase 2 vertical-slice plan, knowledge API, deterministic CI, dogfooding and extraction. |

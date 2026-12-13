@@ -905,3 +905,458 @@ Phase 2 itself remains **not** marked Completed. Stage 2.3 remains
 **unauthorised and unstarted** beyond the focused plan already
 prepared. This closeout PR (#10) requires its own, separate merge
 approval, not granted by this confirmation.
+
+## Repository reconciliation (2026-12-13)
+
+### Fixed
+
+- `planning/CONTEXT.md` still described [PR #10](https://github.com/ctosullivan/axiom-dev/pull/10)
+  as awaiting merge; it merged 2026-11-29 (merge commit `58b680c`).
+  Corrected, with `axiom-dev#9` noted explicitly as still open.
+- `README.md` and `planning/ROADMAP.md`'s Phase overview table still
+  described Phase 2 as "Planned"/"none of Stage 2.1's BUILD work has
+  started," despite Stages 2.1 and 2.2 both being Completed and merged.
+  Corrected to "In progress."
+- `docs/ci-enforcement-setup.md` and `docs/knowledge-placement.md`
+  both asserted that branch-protection configuration could not be
+  read and that `ci-required`'s enforcement class was candidate-only
+  (level 4). **Confirmed by direct inspection this round**: an active
+  GitHub ruleset (`27827763`, "Protect main - Required CI") already
+  requires `ci-required` on `main`, pinned to the `github-actions` App
+  (`integration_id: 15368`), zero bypass actors — genuinely level 5
+  (mechanically required for merge), not level 4. Both documents
+  corrected, with an added, explicit caveat that App-pinning alone
+  does not establish independence from an agent able to edit the
+  workflow file itself — the motivating gap for the protected-oracle
+  proposal below.
+
+### Verified, unchanged
+
+- `axiom-dev#9` (the `native_adapter.translate()` precedence defect)
+  remains open, exactly as previously recorded; not fixed by this
+  round.
+- Ledgerkit's own repository, PRs and CI were not re-inspected this
+  round beyond what Stage 2.2's closeout already recorded; nothing
+  here implies new findings there.
+
+## Proposed roadmap refinement: protected independent oracle standard (2026-12-13)
+
+### Added
+
+- `planning/phase-02-roadmap-refinement-protected-oracle.md`: records
+  the owner's request to insert a candidate Stage 2.4a (protected
+  independent oracle standard) between Ledgerkit dogfooding and
+  template extraction, and to name ShinyLab (a headless Pokémon
+  FireRed/LeafGreen emulator-automation project) as Stage 2.6's
+  candidate second consumer. **Proposed, not yet adopted.**
+
+### Changed
+
+- `planning/ROADMAP.md`'s Phase 2 stage table and
+  `planning/phase-02-template.md`'s §2.4a/§2.5/§2.6 updated to show
+  the proposed sequencing, each marked explicitly as proposed/not
+  adopted — Stages 2.1–2.2's Completed status and every owner-approved
+  qualification are unchanged.
+
+Stage 2.3's own scope is explicitly **not** expanded into
+oracle-protection infrastructure by this amendment — see the separate
+protected-oracle design document and the Stage 2.3 implementation-ready
+plan below, kept in separate documents on purpose. No ADR is recorded
+for the protected-oracle architecture itself: this project's ADR
+status values (`Accepted`/`Superseded`/`Accepted (partial)`) have no
+honest way to represent a proposal awaiting a decision.
+
+## Protected-oracle architecture proposal (2026-12-13)
+
+### Added
+
+- `planning/phase-02-stage-2.4a-protected-oracle-design.md`: a
+  requirements-level (not implementation-ready) architecture proposal
+  for technically enforced oracle independence — a two-repository
+  split, execution isolation, revision binding reusing this project's
+  existing evidence conventions, an amendment process, and 11 named
+  enforcement-acceptance tests on a minimal synthetic consumer.
+
+### Findings (this planning round, verified directly against this
+### repository, not assumed)
+
+- Confirmed, by direct inspection: `ci-required`'s GitHub-App pinning
+  (`integration_id: 15368`) defends only against a **different** App
+  spoofing the check — every workflow in this repository shares that
+  same App identity, so pinning alone cannot provide independence from
+  an agent able to edit the workflow file itself. This is the concrete
+  demonstration motivating the two-repository recommendation, not a
+  hypothetical.
+- CODEOWNERS is ruled out as this standard's primary mechanism for a
+  solo-maintainer repository (GitHub will not let an account approve
+  its own PR — an existing, already-documented constraint, re-applied
+  here).
+- GitHub Actions environment-protected secrets and rulesets are both
+  confirmed available on this repository's current plan without
+  upgrade (public repository); zero environments currently configured.
+
+No ADR recorded (see above). No GitHub repository, credential,
+ruleset or environment was created or changed by this round.
+
+## Stage 2.3 implementation-ready plan (2026-12-13)
+
+### Added
+
+- `planning/phase-02-stage-2.3-implementation-plan.md`: expands
+  `planning/phase-02-stage-2.3-plan.md`'s requirements into concrete
+  functions (`integrity.py`'s duplicate-ID/dangling-reference checks,
+  `related()`/`impacted()` built exactly against the existing,
+  unchanged knowledge-API design), a narrowly scoped fix for
+  `axiom-dev#9` with a regression test, a new CI integrity gate, 18
+  named acceptance criteria (requirement/fixture/outcome/method/
+  evidence/failure condition each), and a confirmed two-PR delivery
+  sequence following Stage 2.2's own precedent.
+
+### Findings used as this plan's own baseline, not re-derived
+
+- `native_adapter.RegisterIndex` already partially handles duplicate
+  IDs (dropped from `records`, surfaced via `MalformedError` on exact
+  `get()`), but `find()` reads straight from `records` and silently
+  omits a duplicated id entirely — the real, confirmed gap this plan's
+  AC1 closes, distinct from re-implementing detection from scratch.
+  Dangling `resolved_into`/`resolves` has no existing handling at all.
+- `axiom-dev#9`'s exact defect location confirmed by direct code
+  reading: `native_adapter.py` lines 311–324 return before line 326's
+  conflict check is ever reached.
+
+### Changed
+
+- `planning/phase-02-stage-2.3-plan.md`'s own "Next" pointer now names
+  this implementation-ready successor; its requirements content is
+  otherwise unchanged, preserved as the historical record.
+
+This plan does not authorise BUILD; `contracts/axiom-knowledge-register-integrity.md`
+is named as a proposed future file, not created by this round.
+
+## Review corrections (2026-12-13, PR #11)
+
+### Fixed — independent fresh-context review
+
+- `planning/phase-02-stage-2.4a-protected-oracle-design.md` §5.1: an
+  unsupported "available on GitHub Free for public repositories"
+  generalisation, corrected to rest only on what is actually confirmed
+  (this repository's own active ruleset, checked directly); §5.5's
+  similar, unconfirmed claim flagged with the same caveat rather than
+  left standing on the now-corrected reasoning.
+
+### Fixed — native Codex review (2 genuine findings)
+
+- Same design document, §4/§6/§9: "trusted comparison occurs outside
+  the candidate's control" described same-job, later-step separation,
+  which does not actually isolate a candidate from a comparison step
+  sharing that job's filesystem/environment. Fixed: separate jobs
+  connected only by an artifact upload/download; added a named
+  persistence/interception counterexample to the enforcement tests.
+- `planning/phase-02-stage-2.3-implementation-plan.md` §4.2: the
+  dangling-reference check scanned only the `resolved_into` direction,
+  silently passing a `resolves`-only record with a missing or
+  non-reciprocating target. Fixed: both directions scanned; two new
+  fixtures and AC19/AC20 added.
+- Same plan, §8: the delivery sequence could satisfy every original
+  acceptance criterion without ever wiring the integrity/drift gate
+  into Ledgerkit's own CI, leaving a real future duplicate ID or
+  dangling reference free to pass Ledgerkit's existing test suite
+  unchanged — contradicting `planning/phase-02-template.md` §2.3's own
+  exit requirement. Fixed: PR 2b-equivalent now requires that wiring,
+  demonstrated on a disposable branch, never on real `main`; AC21
+  added.
+
+### Disclosed, not fixed (a process deviation, not a content defect)
+
+- This PR was opened before the independent review ran, not after, as
+  the authorising prompt's Workstream E specifies. The review still
+  happened, found real issues, and those issues are fixed above — but
+  the ordering itself deviated from the prompt as written. Recorded
+  here rather than silently corrected after the fact by pretending the
+  original ordering was followed.
+
+Both reviewers' findings are disposed above; no finding was disputed
+or deferred. CI and the governed-document validator re-run clean on
+the corrected head (see the commit this entry accompanies).
+
+## Second review round (2026-12-13, PR #11, commit 22272c2)
+
+### Fixed — native Codex review, round 2 (1 genuine P1 finding)
+
+- `planning/phase-02-stage-2.4a-protected-oracle-design.md` §6 point
+  5: "may additionally require the oracle's published verdict" made
+  the candidate-side merge gate optional, and did not require that
+  check to be posted by the oracle's own identity rather than a
+  candidate-repository workflow the implementing agent's own
+  credential could edit to self-report success — the same §5.2 bypass,
+  one level up, not actually closed despite the surrounding text's
+  claim. Fixed: the candidate-side requirement is now mandatory,
+  posted by the oracle's own identity, and configured required by the
+  repository owner, not the implementing agent; enforcement test 5
+  extended to attempt an actual merge with a failing/absent oracle
+  verdict and observe GitHub block it, not merely observe the oracle's
+  own bookkeeping.
+
+This is this corrective cycle's second round (`AGENTS.md` §14 step 7
+permits up to three); not disputed, not deferred.
+
+## Stage 2.3 implementation-readiness corrections (2026-12-13, PR #11)
+
+### Changed
+
+- `planning/phase-02-stage-2.3-implementation-plan.md`: substantially
+  revised to resolve five independent implementation-readiness
+  findings (A–E), per
+  `planning/prompts/010-stage-2.3-implementation-readiness-corrections.md`:
+  - **Finding A**: added an end-to-end source-drift enforcement
+    contract — revision establishment, change-record construction,
+    an Axiom-owned disposition/waiver sidecar
+    (`knowledge/impact-dispositions/<claim-id>.yaml`, mirroring the
+    existing scope-manifest precedent) with an exact binding rule
+    preventing a stale acknowledgement from silently satisfying a
+    later change, and the seven-condition acceptance table the
+    authorising prompt specified verbatim.
+  - **Finding B**: a full, direct inventory of all 49 live Ledgerkit
+    compat-register entries (not the four example files named in the
+    prompt) found 100% of non-colon `implementation[]`/`tests[]`
+    references resolve under a deterministic, filesystem-verified
+    normalisation rule, and zero genuinely ambiguous/malformed
+    entries — no Ledgerkit record corrections needed.
+  - **Finding C**: added a requirements-to-acceptance traceability
+    matrix, surfacing one previously-unnamed deferral (historical ID
+    reuse via base/head comparison's own limits) that now requires an
+    explicit owner decision rather than being silently absent.
+  - **Finding D**: found the prior draft's proposed new Axiom-Dev-side
+    CI job (`ci_integrity_gate.py`) was unnecessary — the existing
+    `python-unit-tests` job already covers synthetic fixtures with no
+    workflow change. Removed it; specified a real new job belongs in
+    Ledgerkit's own CI, with a concrete `check-drift` CLI subcommand
+    and exit-code contract as the consumer-validation interface.
+  - **Finding E**: corrected `phase-02-template.md`'s stale "Planned"
+    status and stale minimum-reading-path pointer, and —
+    found only by directly checking for the exact heading named —
+    `planning/ROADMAP.md`'s own separate stale Phase 2 section
+    heading, missed by the prior round's reconciliation.
+- `planning/phase-02-template.md`: status line and minimum-reading
+  path corrected (Finding E).
+- `planning/ROADMAP.md`: Phase 2 section heading corrected from
+  "(Planned)" to "(In progress)" (Finding E, caught by this round's
+  own direct verification, not assumed already fixed).
+
+### Verified, confirmed unchanged by this round
+
+- Ledgerkit's pinned Axiom revision, launcher self-bootstrap mechanism,
+  CI workflow, GitHub enforcement settings (no ruleset, no classic
+  branch protection, confirmed with an admin-level credential) and
+  zero-mandatory-dependency contract were all re-inspected directly
+  this round — see the implementation plan's own §1.
+- `planning/phase-02-roadmap-refinement.md` and
+  `planning/phase-02-planning-review.md` both still describe "Phase 2
+  ... Planned" but are dated historical records of the project's
+  state when each was written — correctly left unchanged, per
+  `phase-02-template.md`'s own convention against rewriting history.
+
+## Third Codex review round on this PR (2026-12-13, commit 4e5788f)
+
+### Fixed — native Codex review, round 3 (2 genuine findings)
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §7.3: the
+  disposition-binding design bound an acknowledgement to "the exact
+  repository `head` it was made against," which is logically
+  circular for a version-controlled sidecar file — committing the
+  disposition changes `head` to a value the disposition could not
+  have recorded in advance. Fixed: rebound to the specific dependency
+  path's own last-touch commit, which the disposition's own commit
+  does not change. AC24/AC25 corrected; the acceptance-test
+  requirement now requires real Git-commit fixtures, not substituted
+  SHA values.
+- Same plan, §8.3: the Ledgerkit CI YAML example used bare
+  `github.sha` for `--head`, which is an ephemeral merge-commit SHA on
+  `pull_request` events (not the PR's real head, and a value that
+  changes on every base-branch update with no candidate change) —
+  contradicting §7.1's own prose contract. Fixed: uses the real PR
+  head SHA with a push-event fallback.
+
+Not disputed, not deferred. This is this PR's third corrective round;
+each round has fixed real, independently-confirmed defects, not
+stylistic disagreements.
+
+## Independent fresh-context review, 3 further findings (2026-12-13)
+
+### Fixed — independent review (dispatched in parallel with round 3's
+### Codex request, against the same commit)
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §3: the
+  traceability matrix cited "ADR 0002 Decision 4" for the
+  duplicate-ID/stable-identity rows — that decision is about the
+  documentation-schema validator's deferral to Stage 1.1, unrelated to
+  identity. Fixed: corrected to ADR 0008 Decision 4.
+- Same plan, §7.3/§7.4: did not disclose that a disposition's
+  `reviewed_by` field is checked only for presence, never for actual
+  independence from the triggering change's author. Fixed: added the
+  same "necessary, not sufficient" disclosure
+  `phase-02-knowledge-api-design.md` §3b already makes for
+  `verified_by`, named the concrete exploit (Ledgerkit has no
+  merge-enforced review today), and named this as, in miniature, the
+  same authority-over-the-record problem Stage 2.4a addresses at
+  larger scale, without pulling that scope into Stage 2.3.
+- Same plan, §11: "AC21's real-data half is PR B's" wrongly implied a
+  synthetic half existed elsewhere. Fixed: reworded.
+
+Independently re-confirmed, not merely restated: both of round 3's
+Codex findings (same two defects, found independently); Finding B's
+entire 49-entry inventory, re-derived from the real register, not
+trusted from this plan's own table; Finding D/E's claims against the
+real code, CI and GitHub settings.
+
+Isolation achieved: Level 2 (fresh-context, same operator/session,
+best-effort), stated explicitly, not overstated.
+
+## Fourth Codex review round on this PR (2026-12-13, commit 32b2baa)
+
+### Fixed — native Codex review, round 4 (1 genuine P1 finding)
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §7.2/§7.4: the
+  disposition-requirement trigger for an upstream `compatibility_target`
+  bump relied solely on whether `api.impacted()` itself returned a
+  finding. Design §4's own settled, correct exemption (a claim with
+  no scope manifest, already bumped to `head`, is not flagged by
+  `impacted()` — nothing for that function to compare) meant exactly
+  that legitimate bump shape could pass `check-drift` with no
+  disposition at all, contrary to AC26. Fixed: `check-drift` now
+  performs its own direct `compatibility_target` diff, independently
+  of `impacted()`'s narrower rule, and requires a disposition for any
+  detected bump regardless of whether `impacted()` separately flags
+  it. AC26 extended with the explicit no-manifest sub-case.
+
+This did not require reopening `impacted()`'s own settled design — the
+fix is entirely in `check-drift`'s own, separate trigger logic. This
+is this PR's fourth corrective round; each round has fixed a real,
+independently-confirmed defect.
+
+### Fixed — second finding from the same round-4 Codex review, initially missed
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §3/§5.0: §3's
+  traceability matrix asserted malformed-record detection was
+  "already mechanically enforced, pre-existing" — true only for a
+  direct `get()` lookup, not for any register-wide scan this stage
+  adds, since `load_register` never adds a malformed file to
+  `records` at all. Fixed: added §5.0's `check_malformed_records`
+  function, called unconditionally by `check-drift`, failing closed
+  regardless of whether any valid claim was impacted; AC34 and
+  fixture 7 added.
+- **Self-correction, found while making the above fix**: the
+  "Concrete seeded-fault fixtures" bullet list (fixtures 1–6) that
+  AC1–AC4/AC19/AC20 already cited by number had been dropped entirely
+  from this document during an earlier round's full rewrite —
+  restored, matching exactly what those acceptance criteria already
+  assumed existed. A real internal-consistency gap this round's own
+  work surfaced, not introduced by it.
+
+## Fifth Codex review round on this PR (2026-12-13, commit 91ccc11)
+
+### Fixed — native Codex review, round 5 (2 genuine P2 findings)
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §5.4/§3: the
+  required source-revision rule was stated but never enforced -- no
+  `check_*` function existed, `check-drift` never called one, and §3
+  cited a nonexistent "AC4.4." Fixed: added
+  `integrity.check_source_revisions`, called unconditionally; AC35
+  replaces the dangling citation.
+- Same plan, §5.2: the dangling-relationship scan never covered
+  explicit `related:` links, and `check-drift` never calls
+  `api.related()` either, so a dangling `related` reference could
+  never make CI fail -- contradicting the knowledge-API design's
+  explicit requirement that it be caught mechanically. Fixed:
+  `check_dangling_relationships` also existence-checks `related:`
+  targets; AC36 added.
+
+This is this PR's fifth corrective round. Each round has fixed a real,
+independently-confirmed defect.
+
+## Final corrective amendment: 5 further findings, Git-reproduced (2026-12-13)
+
+Per `planning/prompts/011-stage-2.3-final-corrective-amendment-and-implementation.md`,
+disclosed as open item 6 of the prior round plus four related owner
+findings, all reproduced with real disposable Git repositories before
+being fixed:
+
+- Disposition bindings now use Git blob (content) hashes, not commit
+  identity — confirmed a real squash merge preserves blob hashes while
+  changing every touched file's last-touch commit SHA. Binds both
+  before/after content per path and the exact upstream `from`/`to`
+  pair, so a different transition landing on the same final content,
+  or a reversed/repeated version bump, is not wrongly covered by an
+  old disposition. AC24/AC25 corrected; AC38–AC41 added.
+- `check-drift` now compares against the actual `git merge-base`, not
+  a literal base SHA — confirmed a divergent base branch previously
+  caused a base-only commit to be wrongly attributed to the candidate.
+  CI checkout now pins the real candidate head explicitly, since a
+  `pull_request` event's default checkout is a different synthetic
+  tree. Flags renamed `--base-ref`/`--candidate-head`. AC37 added.
+- New base-vs-head obligation diff (§7.4) catches a claim or
+  dependency reference removed in the same change that also edits the
+  dependency — invisible to every `candidate_head`-only check
+  previously specified. AC42/AC43 added.
+- New unconditional `check_unresolved_references` (§5.3) — a broken
+  local reference now fails `check-drift` even when no `impacted()`
+  finding happens to exist for the same change set; historical
+  `pinned_at` evidence still validated against its own pin, not
+  current `HEAD`. AC44/AC45 added.
+- Traceability (§3) extended with rows for the merge-base and
+  obligation-preservation requirements, previously unrepresented;
+  the historical-ID-reuse deferral is now a resolved owner decision,
+  not an open question.
+
+This is this PR's sixth corrective round overall, and the first
+authorised to also resolve the historical-ID-reuse deferral and adopt
+the roadmap refinement. Not yet merged; not yet re-reviewed this
+round.
+
+## Three further targeted fixes (2026-12-13, prompt 012)
+
+- Dependency removal now unconditionally requires disposition — the
+  prior rule also required the dependency's content to change in the
+  same window, missing a two-PR evasion (remove the reference in PR
+  1 with the file untouched, edit the file freely in PR 2). AC46
+  added.
+- Push-triggered `check-drift` runs now explicitly reject a
+  non-fast-forward update (exit 2) rather than silently computing a
+  merge-base against an unrelated, misleadingly old common ancestor.
+  AC47 added.
+- Disposition binding's one remaining gap (content replay via
+  revert-then-revert-back) is now explicitly disclosed as an
+  accepted, bounded limitation rather than left unstated.
+
+Not yet re-reviewed this round.
+
+## Roadmap refinement adopted; Stage 2.3 BUILD authorised (2026-12-13)
+
+Per `planning/prompts/011-...md` and `012-...md`: `planning/ROADMAP.md`'s
+Stage 2.4a row and Stage 2.6 row updated from "proposed" to "adopted
+by owner decision" (sequencing only — neither implemented, neither
+self-authorising for its own eventual BUILD). Stage 2.3's row updated
+to "BUILD authorised... In progress." `planning/CONTEXT.md` updated
+to match. Phase 2 remains not marked Completed; Stage 2.3 remains not
+marked Completed.
+
+## Final corrective round: Codex + independent review (2026-12-13)
+
+- `README.md`, `ROADMAP.md`'s and `CONTEXT.md`'s summary lines, and
+  the implementation plan's own header still said "awaiting
+  independent review and owner authorisation" after BUILD had been
+  authorised -- a real risk of a fresh session stopping or reopening
+  the planning cycle. Fixed: all four now distinguish BUILD
+  authorisation, Implementation PR A's own merge, and Stage 2.3's own
+  completion as three separate gates.
+- SS7.4's obligation diff now explicitly reuses the existing
+  normalised path extraction (preventing a false positive on a
+  cosmetic reference-text edit) and exempts a properly-retired
+  claim's own dependency pairs from a duplicate finding already
+  covered by the claim-presence check. AC48/AC49 added.
+- AC43's fixture column now names both fixtures its own
+  failure-condition column required.
+- Two remaining design questions (pull_request-path base integrity;
+  rename/deletion disposition ambiguity) disclosed explicitly as open
+  items for PR A's own contract-first workstream, not fixed this
+  round and not silently assumed safe.

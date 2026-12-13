@@ -16,7 +16,7 @@ paths; do not duplicate them here.
 | Phase | Outcome | Status | Detail |
 |---|---|---|---|
 | 1 — Foundation | Evidence-based development lifecycle, validator and governance | **Completed** (owner decision 2026-11-22, with recorded qualifications) | [Archive](archive/phase-01/README.md) |
-| 2 — Practical value and reusable template | Demonstrate a complete, evidence-backed Ledgerkit vertical slice; extract a minimal portable package | **Planned** (direction approved; focused contracts require review) | [Phase 2 plan](phase-02-template.md) |
+| 2 — Practical value and reusable template | Demonstrate a complete, evidence-backed Ledgerkit vertical slice; extract a minimal portable package | **In progress** (Stages 2.1–2.2 Completed; Stage 2.3 BUILD authorised, in progress; later stages not implemented) | [Phase 2 plan](phase-02-template.md) |
 | 3 — Measured effectiveness and MCP | Deliver a thin, consumer-optional MCP adapter over Phase 2's API and test agent/retrieval strategies with an independent Assure harness | **Proposed** | Below |
 | 4 — Product maturity | Independent adoption, simplification, hardening and evidence-backed release | **Proposed** | Below |
 
@@ -36,7 +36,7 @@ explicitly discloses the historical outstanding conditions. Phase 1
 completion is not evidence that those conditions were subsequently
 retested or resolved.
 
-## Phase 2 — Practical value, then template extraction (Planned)
+## Phase 2 — Practical value, then template extraction (In progress)
 
 **Objective:** show the full UNDERSTAND → SPECIFY → ASSESS IMPACT → BUILD
 → VERIFY → RECONCILE lifecycle works on real Ledgerkit development,
@@ -53,10 +53,11 @@ learning from the real consumer.
 |---|---|---|
 | **2.1** Select a Ledgerkit case | **Completed** (owner decision 2026-11-25, following the merge of [PR #4](https://github.com/ctosullivan/axiom-dev/pull/4)) — [archive](archive/phase-02-stage-2.1/README.md) | Reproducible, version-controlled fixture evidence, scope, failure cases, reviewer and explicit value/overhead questions — all delivered; EC-022 itself remains **not** fixed, deferred to Stage 2.4 by design |
 | **2.2** Minimal comparative knowledge | **Completed** (owner decision 2026-11-30, with three recorded qualifications — [archive](archive/phase-02-stage-2.2/README.md)). Axiom Dev [PR #6](https://github.com/ctosullivan/axiom-dev/pull/6) (merge commit `1dbb0ab`) and [PR #8](https://github.com/ctosullivan/axiom-dev/pull/8) (merge commit `9962dbb`, four corrections found by review) are merged; `ctosullivan/ledgerkit` [PR #1](https://github.com/ctosullivan/ledgerkit/pull/1) (merge commit `9882cfa`, merged 2026-11-29 by the repository owner) executed the CodeCompass-retirement/Axiom-adoption migration. All six §4 acceptance criteria independently re-verified against the merged state (archive entry has the detail). **Qualifications**: (1) the fresh-context acceptance test is accepted at best-effort isolation only — the migration handoff's own stronger §C.3 criterion, a genuinely new Claude Code session, was not demonstrated by either repository; (2) [`axiom-dev#9`](https://github.com/ctosullivan/axiom-dev/issues/9) (a real, confirmed-latent precedence defect) is accepted as deferred on condition it receives a regression-tested fix in Stage 2.3 before any stronger assurance gating; (3) improved development effectiveness remains unproven | A fresh-context subagent retrieved all four named claims via the installed skill, correctly distinguished a demonstrated `VERIFIED` claim from an `UNCERTAIN` one on real, merged data, explained the verified scope and the missing-manifest limitation in its own words, and a separately dispatched subagent independently re-verified every reported fact against the authoritative register/manifest files directly — **best-effort isolation, disclosed honestly, not strict independence**: both dispatches share this orchestrating session, which already knew the expected answers (`AGENTS.md` §6) |
-| **2.3** Deterministic integrity and drift | Add contract-tested CI for IDs, references, source revisions, evidence integrity and change-to-claim impact | Seeded mechanical faults fail; source changes flag relevant claims; no automatic semantic verdict |
+| **2.3** Deterministic integrity and drift | Add contract-tested CI for IDs, references, source revisions, evidence integrity and change-to-claim impact | Seeded mechanical faults fail; source changes flag relevant claims; no automatic semantic verdict — **BUILD authorised, 2026-12-13** (`planning/prompts/011-...md`, `012-...md`), implementation-ready plan at [`planning/phase-02-stage-2.3-implementation-plan.md`](phase-02-stage-2.3-implementation-plan.md); **In progress** — not marked Completed until independently demonstrated and explicitly owner-confirmed |
 | **2.4** Full lifecycle dogfooding | Make a meaningful Ledgerkit change, independently verify it, then change a source on which recorded knowledge depends | Axiom flags potentially stale knowledge and supports evidenced reconciliation that another agent can reuse |
-| **2.5** Extract a minimal template | Remove Ledgerkit-specific assumptions, unneeded features and maintenance overhead | The resulting package is conventional, documented, opt-in and independent of a hosted service |
-| **2.6** Independent adoption/value review | Reproduce clean adoption in a second repository and independently review outcomes and costs | Review supported value, failure cases, useful reuse, false positives and what to remove or defer |
+| **2.4a** *(sequencing adopted by owner decision, 2026-12-13, `planning/prompts/011-...md` §1 — a future focused implementation plan is still required and not itself authorised)* Protected independent oracle standard | Establish a reusable technical trust boundary — independent control of accepted contracts/fixtures, isolated candidate execution, exact revision binding — between an implementing agent and the record it is checked against | Seeded enforcement tests (unauthorised fixture edit, credential access, fabricated/stale result, bypassed CI) fail as intended; a correct candidate still passes — see [design proposal](phase-02-stage-2.4a-protected-oracle-design.md) and [refinement rationale](phase-02-roadmap-refinement-protected-oracle.md) |
+| **2.5** Extract a minimal template | Remove Ledgerkit-specific assumptions, unneeded features and maintenance overhead; *(proposed)* incorporate the minimum proven protected-oracle conventions as an **optional** capability | The resulting package is conventional, documented, opt-in and independent of a hosted service; a consumer without 2.4a's threat model adopts nothing extra |
+| **2.6** Independent adoption/value review | Reproduce clean adoption in a second repository and independently review outcomes and costs; **ShinyLab** — a headless Pokémon FireRed/LeafGreen emulator-automation project, whose executable-simulation verifiability makes protected-oracle enforcement directly relevant — accepted by owner decision, 2026-12-13, as the **candidate** consumer (`planning/prompts/011-...md` §1), retaining its own feasibility and technical-approval qualifications; not a commitment to build it | Review supported value, failure cases, useful reuse, false positives and what to remove or defer; ShinyLab's own selection remains subject to demonstrated technical feasibility and a separate, future focused plan |
 
 **Knowledge API boundary:** Phase 2 requires a usable API, preferably a
 small read-only Python library/CLI with `get(id)`, `find(query)`,
@@ -105,8 +106,10 @@ See [the Phase 2 plan](phase-02-template.md) for stage contracts,
 negative cases, non-goals and independent closeout criteria, and that
 plan's own links to the now-concrete Stage 2.1 task plan, adoption
 design, knowledge-API design, measurement design, architecture diagram
-and independent review. This remains a **planned** phase, not an
-implemented package — none of Stage 2.1's BUILD work has started.
+and independent review. This is an **in-progress** phase, not a fully
+implemented package — Stages 2.1 and 2.2 have completed BUILD work
+(see "Archived stages" below); `related()`/`impacted()`, native-register
+integrity checking and the reusable template remain unbuilt.
 
 ## Phase 3 — Experiment-led assurance and MCP adapter (Proposed)
 
@@ -172,3 +175,14 @@ supported release. Do not generalise from Ledgerkit alone.
 See [the archive index](archive/README.md). The sequencing rationale is
 recorded in [this refinement plan](phase-02-roadmap-refinement.md) and
 [ADR 0008](../decisions/0008-template-first-knowledge-identity-and-experiment-sequencing.md).
+A second refinement
+([protected-oracle rationale](phase-02-roadmap-refinement-protected-oracle.md))
+— sequencing **adopted by owner decision, 2026-12-13**
+(`planning/prompts/011-stage-2.3-final-corrective-amendment-and-implementation.md`
+§1) — inserts candidate Stage 2.4a and names ShinyLab as Stage 2.6's
+candidate consumer. Adoption fixes the *sequence*, not the detail:
+Stage 2.4a still requires its own future focused implementation plan,
+independently reviewed and separately authorised before BUILD, and
+ShinyLab's selection remains conditional on demonstrated technical
+feasibility — neither is implemented or further authorised by this
+adoption.
