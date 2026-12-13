@@ -997,3 +997,38 @@ honest way to represent a proposal awaiting a decision.
 
 No ADR recorded (see above). No GitHub repository, credential,
 ruleset or environment was created or changed by this round.
+
+## Stage 2.3 implementation-ready plan (2026-12-13)
+
+### Added
+
+- `planning/phase-02-stage-2.3-implementation-plan.md`: expands
+  `planning/phase-02-stage-2.3-plan.md`'s requirements into concrete
+  functions (`integrity.py`'s duplicate-ID/dangling-reference checks,
+  `related()`/`impacted()` built exactly against the existing,
+  unchanged knowledge-API design), a narrowly scoped fix for
+  `axiom-dev#9` with a regression test, a new CI integrity gate, 18
+  named acceptance criteria (requirement/fixture/outcome/method/
+  evidence/failure condition each), and a confirmed two-PR delivery
+  sequence following Stage 2.2's own precedent.
+
+### Findings used as this plan's own baseline, not re-derived
+
+- `native_adapter.RegisterIndex` already partially handles duplicate
+  IDs (dropped from `records`, surfaced via `MalformedError` on exact
+  `get()`), but `find()` reads straight from `records` and silently
+  omits a duplicated id entirely — the real, confirmed gap this plan's
+  AC1 closes, distinct from re-implementing detection from scratch.
+  Dangling `resolved_into`/`resolves` has no existing handling at all.
+- `axiom-dev#9`'s exact defect location confirmed by direct code
+  reading: `native_adapter.py` lines 311–324 return before line 326's
+  conflict check is ever reached.
+
+### Changed
+
+- `planning/phase-02-stage-2.3-plan.md`'s own "Next" pointer now names
+  this implementation-ready successor; its requirements content is
+  otherwise unchanged, preserved as the historical record.
+
+This plan does not authorise BUILD; `contracts/axiom-knowledge-register-integrity.md`
+is named as a proposed future file, not created by this round.

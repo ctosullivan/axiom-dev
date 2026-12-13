@@ -156,6 +156,13 @@ plan must make concrete with named fixtures, the same discipline Stage
    phase-acceptance procedure — the same gate Stage 2.1 and Stage 2.2
    both used.
 
-Next: this plan itself requires independent review before any
-BUILD-readiness expansion; [Stage 2.2 archive](archive/phase-02-stage-2.2/README.md);
+**Expanded, 2026-12-13**, into an implementation-ready successor:
+[`planning/phase-02-stage-2.3-implementation-plan.md`](phase-02-stage-2.3-implementation-plan.md)
+names concrete functions, files, fixtures and acceptance criteria
+against this plan's own requirements — this document is preserved
+unchanged as the historical requirements record, per this project's
+convention of expanding rather than rewriting a plan in place.
+
+Next: the implementation-ready successor above, requiring its own
+independent review before BUILD; [Stage 2.2 archive](archive/phase-02-stage-2.2/README.md);
 [active roadmap](ROADMAP.md).
