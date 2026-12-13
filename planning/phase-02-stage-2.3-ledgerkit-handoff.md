@@ -56,11 +56,24 @@ Ledgerkit's real register at its current `main`, with
   source revisions — consistent with this round's own 49-entry
   inventory (`planning/phase-02-stage-2.3-implementation-plan.md` §5.5).
 - Zero dangling `resolved_into`/`resolves`/`related` links.
-- Zero unresolved local references beyond what the existing
-  `unresolved_reference` diagnostics already report (the known
-  `path:symbol`-shape gap on `LK-COMPAT-PARSER-TAG-COMMODITY-001`,
-  already disclosed in the Stage 2.2 migration handoff — confirm it is
-  still exactly that one case, not a regression).
+- **Zero unresolved local references, full stop — corrected after
+  native Codex review.** An earlier draft of this bullet expected the
+  Stage 2.2-era `unresolved_reference` diagnostic on
+  `LK-COMPAT-PARSER-TAG-COMMODITY-001`'s
+  `ledgerkit/parser.py (commodity directive handling;
+  commodity_comment_target)` entry to still be present and required
+  the verifier to merely confirm it hadn't grown to a second case —
+  inconsistent with this very round's own §5.5.1 normalisation rule,
+  which resolves that **exact** bare-path-plus-parenthetical shape
+  (AC29's own fixture mirrors it precisely) now that it exists.
+  Combined with §5.3's new unconditional enforcement (any genuinely
+  unresolved reference fails `check-drift`), there is no way to
+  satisfy "exits `0` below" while also expecting a diagnostic to
+  remain — the two requirements as previously drafted directly
+  contradicted each other. **Confirm instead that this specific,
+  previously-known diagnostic is now resolved** (normalised, not
+  merely unflagged), and that zero unresolved references remain
+  anywhere in the real register.
 - `check-drift` exits `0` on this trivial comparison. **If it does
   not**, stop and escalate before proceeding to CI wiring — a clean
   baseline is this handoff's own precondition, not something PR B is
