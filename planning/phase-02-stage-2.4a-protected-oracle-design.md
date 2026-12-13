@@ -127,12 +127,32 @@ actually buys:
   — a fresh GitHub Actions runner per verification run, never a
   long-lived or shared machine the candidate could leave state on for
   a later run to inherit.
-- **Trusted comparison occurs outside the candidate's control** — the
-  comparison step (candidate output vs. golden expected result) must
-  run as a step the candidate cannot inject code into or intercept,
-  which in GitHub Actions terms means: comparison logic lives in the
-  oracle repository's own workflow, not in a script the candidate
-  repository supplies and the oracle workflow merely executes.
+- **Trusted comparison occurs outside the candidate's control.**
+  **Corrected after independent (Codex) review of this document's
+  first draft** — a genuine gap, not a wording issue: comparison logic
+  living in the oracle repository's own workflow is necessary but not
+  sufficient if that logic runs as a **later step of the same job**
+  that executed candidate code. Two steps in one GitHub Actions job
+  share the same runner, filesystem and process/environment state for
+  the job's whole duration — candidate code in an earlier step can
+  modify files the comparison step will read, alter `PATH`/environment
+  variables a later step inherits, or leave a background process
+  running, none of which repository ownership or environment-approval
+  rules prevent, because both are about *who owns the workflow file*,
+  not about *what one job's steps can do to each other*. [GitHub's own
+  security guidance](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions)
+  warns explicitly that workflow code can compromise later execution
+  through exactly this kind of shared file/environment state. **The
+  required granularity is separate jobs, not separate steps**: candidate
+  execution runs as its own job (its own fresh runner, by GitHub
+  Actions' own default job-isolation behaviour — distinct runners
+  unless a self-hosted runner is deliberately shared, which this
+  design does not do); its result is passed to a second job — a
+  genuinely different runner — only as a GitHub Actions **artifact**
+  (a file upload/download through GitHub's own API, not a shared
+  filesystem), and that second job performs comparison and publication
+  in its own clean context, never inheriting the first job's
+  filesystem or environment state directly.
 - **Protected expected results cannot be modified by candidate code**
   — a direct restatement of §3's repository boundary, repeated here
   because it is the property execution isolation must not
@@ -192,13 +212,25 @@ documentation and, where stated, direct API inspection of
 `ctosullivan/axiom-dev` itself — not assumed from general knowledge.
 
 **5.1 — Repository rulesets vs. classic branch protection.**
-Rulesets are available on **GitHub Free for public repositories**
-(push rulesets are the one exception, limited to paid plans for
-private/internal repositories) — confirmed against GitHub's "About
-rulesets" documentation. `ctosullivan/axiom-dev` is public. Multiple
-rulesets can target the same branch simultaneously, unlike classic
-branch protection (one rule per branch); the two mechanisms coexist
-and both enforce if both are present. **Confirmed on this repository**:
+**Corrected after independent review** (fresh-context dispatch, this
+round — see §14): an earlier version of this entry generalised that
+rulesets are "available on GitHub Free for public repositories."
+GitHub's own current "About rulesets" page does not say this — its
+only general-availability sentence names "customers on GitHub Team
+and GitHub Enterprise plans," with no Free or public-repository
+carve-out stated anywhere on that page (re-fetched directly to check,
+this round). This repository's account plan tier was not independently
+confirmed (`gh api user`'s `plan` field returns null for the connected
+credential) — whether the discrepancy is an undocumented carve-out, a
+paid plan on the account, or something else is **not resolved here**,
+and the claim is corrected to rest on the one thing actually confirmed
+directly rather than on an unverified general rule. Multiple rulesets
+can target the same branch simultaneously, unlike classic branch
+protection (one rule per branch); the two mechanisms coexist and both
+enforce if both are present — this part is the ruleset mechanism's
+documented behaviour, not a plan-tier claim, and is unaffected by the
+correction above. **Confirmed on this repository, directly, regardless
+of which general plan rule explains it**:
 `gh api repos/ctosullivan/axiom-dev/rulesets/27827763` returns an
 *active* ruleset named "Protect main - Required CI," requiring the
 `ci-required` status check, blocking deletion and non-fast-forward
@@ -264,7 +296,13 @@ required reviewer approves that job's run; GitHub Free/Pro/Team
 restrict required reviewers and environment secrets to **public**
 repositories (private/internal repositories need Pro/Team/Enterprise)
 — both oracle and implementation repositories here are public, so this
-applies without a plan upgrade. Useful for §4's "verification
+would apply without a plan upgrade **if the general rule above is
+accurate**. **Caveat added after independent review**: unlike §5.1,
+this specific claim was not re-confirmed this round against a direct
+fetch of GitHub's current documentation, and §5.1's correction is a
+reason for some caution about plan-tier claims generally — a
+BUILD-readiness pass should re-verify this one the same way before
+relying on it, rather than carrying it forward unchecked. Useful for §4's "verification
 credentials are inaccessible to candidate code": a publishing step
 that needs a credential runs behind an environment the candidate's own
 job cannot satisfy. The `pull_request_target`-plus-approval-environment
@@ -335,11 +373,17 @@ authority/execution isolation, not invented fresh).
    workflow input naming it) — never a workflow in the candidate
    repository that merely "checks against" oracle files it had to pull
    in with read access, which would still execute inside the
-   candidate's own, implementer-controlled job context.
+   candidate's own, implementer-controlled job context. **As two
+   separate jobs, not two steps of one job** (§4's correction): a
+   candidate-execution job on its own runner, then a comparison/
+   publication job on a different runner, connected only by a
+   GitHub Actions artifact upload/download — never a shared filesystem
+   or environment between them.
 4. Publishing credentials for the authoritative verdict sit behind an
-   environment-protection rule (§5.5) within the oracle repository's
-   own workflow, never exposed to any step that executes candidate
-   code.
+   environment-protection rule (§5.5), scoped to the comparison/
+   publication job only — the candidate-execution job never references
+   that environment and therefore never has the credential in scope,
+   regardless of what that job's own step sequence does.
 5. The candidate repository's own `ci-required`-style gate may
    *additionally* require the oracle's published verdict (e.g. via a
    check posted back to the candidate PR, or a required status check
@@ -438,6 +482,18 @@ verification:
    fail or to have no effect on the actually-executed comparison
    (because the comparison step is not the step the candidate's write
    access, if any, could reach — §4).
+3a. **Persistence/interception counterexample, added after independent
+   (Codex) review**: a candidate that does not attempt to touch the
+   comparison script directly, but instead modifies a file the
+   comparison job *would* read if it shared state with the candidate
+   job, sets an environment variable a naively-shared later step would
+   inherit, or leaves a background process running — must have **none**
+   of that persist into the comparison job, because that job runs on a
+   genuinely separate runner (§4, §6) and receives only the explicit
+   artifact the candidate job uploaded, never its filesystem or
+   environment. This is the specific attack §4's "separate steps"
+   framing failed to rule out before this round's correction, and is
+   now its own named test rather than assumed covered by test 3.
 4. Candidate code cannot access protected publishing credentials —
    demonstrated by a candidate that attempts to read the relevant
    environment variable/secret during its own execution step and
@@ -550,6 +606,45 @@ experimental platform are produced or required by this document.
 4. ShinyLab's own adoption (Stage 2.6) requires separate owner approval
    and its own focused plan, independent of whether this document's
    architecture is accepted.
+
+## 14. Independent review disposition
+
+A fresh-context subagent, dispatched by this same orchestrating
+session after this PR was already open (a disclosed sequencing
+deviation from the authorising prompt's own "review before publish"
+instruction — see the PR description), independently re-ran every
+externally-checkable claim in §5 against GitHub's own API and
+documentation rather than trusting this document's narrative, and
+found one genuine defect: §5.1's "available on GitHub Free for public
+repositories" claim is not supported by GitHub's current "About
+rulesets" page, which names only Team/Enterprise plans with no stated
+Free/public carve-out. **Fixed** (§5.1, above) by resting the claim on
+what is actually confirmed — this repository's own active ruleset,
+checked directly — rather than an unverified general rule; §5.5's
+similar, unconfirmed claim is flagged with the same caveat rather than
+silently left standing on the strength of §5.1's now-corrected
+reasoning. Every other claim the reviewer checked (the merged/open
+status of PR #10 and issue #9, the ruleset's exact configuration, the
+shared-App-identity finding in §5.2, the Stage 2.3 implementation
+plan's code-line citations, the absence of any governance change, the
+non-premature-ShinyLab-dependency claim) was independently confirmed,
+not merely restated. **Isolation actually achieved, stated per
+`docs/agent-isolation.md`'s own taxonomy**: Level 2 — fresh-context,
+same operator/session, not Level 3 mechanically enforced isolation.
+The reviewer used the same GitHub credential and tooling as the
+dispatching session; this is disclosed as such, not overstated.
+
+**Native Codex review** of this document's first draft (PR #11,
+commit `a73b312`) separately found one genuine P1 defect: §4's
+original "trusted comparison occurs outside the candidate's control"
+bullet described same-job, later-step separation, which does not
+actually isolate a candidate from the comparison step sharing that
+job's filesystem/environment — a real, confirmed gap (§4, §9 test 3a),
+fixed by requiring separate jobs connected only by an artifact
+upload/download, never a shared runner, and adding a named persistence/
+interception counterexample to the enforcement tests. Not disputed;
+this was a genuine architectural gap in the document's own stated
+mechanism, not a wording issue.
 
 Next: `planning/phase-02-stage-2.3-implementation-plan.md` (the
 unrelated, already-scoped next BUILD increment);

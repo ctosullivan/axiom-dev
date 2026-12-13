@@ -202,17 +202,33 @@ its result silently — exact mechanism decided at BUILD time against
 whichever is the smaller diff) so a duplicate id is visible to a
 `find()`-based scan, not only to a `get()` of its exact id.
 
-**4.2 — Dangling `resolved_into`/`resolves`.** New function
+**4.2 — Dangling `resolved_into`/`resolves`, both directions.**
+**Corrected after independent (Codex) review of this plan's first
+draft** — a real, confirmed gap, not a restatement: scanning only
+records with `resolved_into` set misses a record that declares only
+`resolves` (pointing backward at a claimed predecessor) with no
+corresponding forward link anywhere, and misses a `resolved_into`
+target whose own `resolved_into` (not `resolves`) is checked instead
+of the reverse — the original draft's single-direction algorithm would
+have **passed** both of these broken shapes, silently. New function
 `integrity.check_dangling_relationships(index: RegisterIndex) ->
-list[dict]`: for every record with `resolved_into` set, confirm the
-named target id exists in `index.records` **and** that target's own
-`resolves` field names the source record back (reciprocal pair,
+list[dict]` now scans **both** fields symmetrically:
+
+- For every record with `resolved_into` set: confirm the named target
+  id exists in `index.records`, **and** that target's own `resolves`
+  field names the source record back.
+- For every record with `resolves` set: confirm the named target id
+  exists in `index.records`, **and** that target's own `resolved_into`
+  field names this record back.
+
+Either direction's failure (missing target, or target exists but
+doesn't reciprocate) produces a dangling/non-reciprocal diagnostic —
 mirroring the default-schema contract test already specified,
 `planning/phase-02-knowledge-api-design.md` §6: "`resolved_into` set
-without a reciprocal `resolves`"). A `resolved_into` naming a
-nonexistent id, or a target that doesn't reciprocate, is a dangling
-diagnostic distinct from the shape-only `unresolved_reference`
-diagnostic `extract_unresolved_references` already produces for
+without a reciprocal `resolves`," now applied in both directions, not
+only the forward one that test's own name happens to state first.
+Distinct from the shape-only `unresolved_reference` diagnostic
+`extract_unresolved_references` already produces for
 `implementation[]`/`tests[]`.
 
 **4.3 — Malformed `implementation[]`/`tests[]` entries.** Already
@@ -243,14 +259,25 @@ PR 2a):
   (or a broad substring query matching it) does not silently omit it.
 - `write_claim(..., resolved_into="LK-COMPAT-X-002")` where
   `LK-COMPAT-X-002` is never written → `check_dangling_relationships`
-  flags it as dangling (target does not exist).
+  flags it as dangling (forward direction, target does not exist).
 - `write_claim("LK-COMPAT-X-003", resolved_into="LK-COMPAT-X-004")`
   plus `write_claim("LK-COMPAT-X-004")` **without** setting its
-  `resolves` field back → flagged as non-reciprocal (target exists,
-  reciprocal missing).
+  `resolves` field back → flagged as non-reciprocal (forward
+  direction, target exists, reciprocal missing).
+- **Reverse-direction, missing target** (new, closing the P2 finding
+  above): `write_claim("LK-COMPAT-X-005", resolves="LK-COMPAT-X-006")`
+  where `LK-COMPAT-X-006` is never written anywhere → flagged as
+  dangling in the reverse direction — the original single-direction
+  algorithm would have passed this silently.
+- **Reverse-direction, non-reciprocal** (new, same finding):
+  `write_claim("LK-COMPAT-X-007", resolves="LK-COMPAT-X-008")` plus
+  `write_claim("LK-COMPAT-X-008")` **without** setting its own
+  `resolved_into` field back to `LK-COMPAT-X-007` → flagged as
+  non-reciprocal in the reverse direction.
 - A legitimate reciprocal pair (`resolved_into`/`resolves` both set
-  correctly) → **no** diagnostic — the negative-of-the-negative case,
-  confirming the check doesn't flag correct data.
+  correctly on both records) → **no** diagnostic — the
+  negative-of-the-negative case, confirming the check doesn't flag
+  correct data in either direction.
 
 ## 5. Knowledge API — `related()`/`impacted()`
 
@@ -362,13 +389,23 @@ model, per `planning/phase-02-stage-2.4a-protected-oracle-design.md`
 Each states the requirement, starting fixture, independently
 established expected outcome, verification method, required evidence,
 and failure condition — per the authorising prompt's own format.
+**AC1–AC16, AC19–AC20 are behavioural** (a specific code output,
+independently runnable and falsifiable without interpretation);
+**AC17–AC18, AC21 are process criteria** (that a review/acceptance-test/
+integration activity actually happened, and was disclosed honestly) —
+a materially different kind of check, noted explicitly per independent
+review of this plan's first draft, which found the distinction worth
+naming rather than leaving both kinds in one undifferentiated table.
+AC19–AC21 were added after that same review round and native Codex
+review found two further, independent, genuine gaps — see §4.2 and §8
+for what each actually closes.
 
 | # | Requirement | Starting fixture | Expected outcome | Verification method | Evidence | Failure condition |
 |---|---|---|---|---|---|---|
 | AC1 | Duplicate ID fails closed, register-wide | Two files declaring the same id (§4, fixture 1) | `check_duplicate_ids` returns one diagnostic naming both paths; `find()` does not silently omit the id | Unit test + CI job run | Test output, CI log for the new job | Diagnostic missing, or `find()` still silently drops the id |
-| AC2 | Dangling `resolved_into` detected | `resolved_into` naming a nonexistent id (§4, fixture 2) | Flagged as dangling (target absent) | Unit test | Test output | Not flagged, or flagged as the wrong diagnostic kind |
-| AC3 | Non-reciprocal `resolved_into`/`resolves` detected | Target exists but doesn't reciprocate (§4, fixture 3) | Flagged as non-reciprocal | Unit test | Test output | Not flagged |
-| AC4 | Legitimate reciprocal pair not flagged | Correct `resolved_into`/`resolves` pair | No diagnostic | Unit test | Test output | False positive on correct data |
+| AC2 | Dangling `resolved_into` detected, forward direction | `resolved_into` naming a nonexistent id (§4, fixture 2) | Flagged as dangling (target absent) | Unit test | Test output | Not flagged, or flagged as the wrong diagnostic kind |
+| AC3 | Non-reciprocal `resolved_into`/`resolves` detected, forward direction | Target exists but doesn't reciprocate (§4, fixture 3) | Flagged as non-reciprocal | Unit test | Test output | Not flagged |
+| AC4 | Legitimate reciprocal pair not flagged | Correct `resolved_into`/`resolves` pair on both records | No diagnostic | Unit test | Test output | False positive on correct data |
 | AC5 | `axiom-dev#9` fixed | Missing reviewer metadata + scope conflict (§3) | `derived.status: CONTESTED`, reason naming the conflict | Unit test | Test output | Still returns `UNCERTAIN`, or returns `CONTESTED` for the wrong reason |
 | AC6 | Fix is additive, not a blanket inversion | Missing reviewer metadata, no scope manifest | `derived.status: UNCERTAIN`, unchanged | Unit test | Test output | Behaviour changed from pre-fix |
 | AC7 | No regression in existing `translate()` behaviour | Full existing 32-test native-adapter suite | Every existing assertion unchanged | Differential test run, before/after | Before/after test output diff | Any existing test's expected result changes |
@@ -383,6 +420,9 @@ and failure condition — per the authorising prompt's own format.
 | AC16 | `ci-required` aggregate stays in sync | New job added to workflow `needs:` and `REQUIRED_JOBS` | Existing sync test passes | `test_ci_required_gate.py` | CI log | Existing sync test fails, or was not re-run |
 | AC17 | Independent review, isolation disclosed honestly | This plan + implementation PR | Fresh-context (or stronger) review performed, isolation level named, not overstated | Independent review dispatch | Review report naming its own isolation level | Review skipped, or isolation overstated |
 | AC18 | Fresh-context acceptance test, same discipline as Stage 2.2 | The merged implementation | A fresh-context pass retrieves `related`/`impacted` results and independently confirms them against the real records | Fresh-context dispatch + independent verifier | Dispatch transcript/report | Isolation claimed stronger than achieved |
+| AC19 | Dangling `resolves`, reverse direction, missing target — **added after independent (Codex) review** | `resolves` naming a nonexistent id, no corresponding `resolved_into` anywhere (§4, new fixture 5) | Flagged as dangling (reverse direction) | Unit test | Test output | Not flagged — this is exactly the shape the original single-direction algorithm would have passed silently |
+| AC20 | Non-reciprocal `resolves`, reverse direction — **added after independent (Codex) review** | Target exists but its own `resolved_into` doesn't point back (§4, new fixture 6) | Flagged as non-reciprocal (reverse direction) | Unit test | Test output | Not flagged |
+| AC21 | Consumer-side CI enforcement actually wired into Ledgerkit — **added after independent (Codex) review** | PR 2b-equivalent's real Ledgerkit integration (§8) | Ledgerkit's own CI runs the integrity/drift gate against its real register, not only a library re-verification; a seeded real-shaped fault fails it | PR 2b's own CI run against a disposable seeded-fault branch (never on Ledgerkit's real `main`) | CI log from the disposable branch, reverted before merge | Ledgerkit's CI remains unchanged by this stage, or the seeded fault is demonstrated only in Axiom Dev's own fixtures |
 
 ## 8. Delivery sequence
 
@@ -396,17 +436,41 @@ BUILD-readiness time" — confirmed here):
    Ledgerkit checkout required**, exactly Stage 2.2 PR 2a's pattern.
    Deliverable: a mergeable, independently reviewed Axiom Dev PR with
    AC1–AC16 demonstrated on synthetic data.
-2. **PR 2b-equivalent — Ledgerkit consumer verification.** Once PR
-   2a merges and Axiom Dev's own pinned revision is bumped (mirroring
-   `PINNED-REVISION.md`'s existing convention), independently
-   re-verify §4's integrity checks and §5's `related`/`impacted` **against
-   Ledgerkit's real compat-register** — confirming, for instance, that
-   the real register's existing `LK-DIV-INCLUDE-001`/`LK-DIV-INCLUDE-002`
-   and `LK-MISMATCH-*`/resolution pairs (if any carry `resolved_into`)
-   are not flagged as dangling, and that a real historical Ledgerkit
-   commit touching a real claim's `implementation[]` path produces the
-   expected `impacted()` flag. Deliverable: AC17/AC18 demonstrated on
-   real data, not only synthetic fixtures.
+2. **PR 2b-equivalent — Ledgerkit consumer verification, AND consumer-
+   side CI enforcement.** **Corrected after independent (Codex) review
+   of this plan's first draft**: the original wording only required
+   *re-verifying the library against real data* — which, as written,
+   could be satisfied without ever installing the integrity/drift
+   check into Ledgerkit's own CI, leaving a real future duplicate ID,
+   dangling reference, or unreconciled source-revision bump in
+   Ledgerkit free to pass Ledgerkit's existing test suite unchanged.
+   This directly contradicted `planning/phase-02-template.md` §2.3's
+   own exit requirement ("Demonstrate CI on the consuming Ledgerkit
+   integration, not only fixtures in Axiom Dev") and the requirements
+   plan's own "no deterministic CI gate exists... on real data" framing
+   (`planning/phase-02-stage-2.3-plan.md` §1.4) — an omission, not a
+   deliberate narrowing this plan was authorised to make. **Fixed**:
+   PR 2b-equivalent must, once PR 2a merges and Axiom Dev's own pinned
+   revision is bumped (mirroring `PINNED-REVISION.md`'s existing
+   convention):
+   - Independently re-verify §4's integrity checks and §5's
+     `related`/`impacted` against Ledgerkit's real compat-register —
+     confirming, for instance, that the real register's existing
+     `LK-DIV-INCLUDE-001`/`LK-DIV-INCLUDE-002` and
+     `LK-MISMATCH-*`/resolution pairs (if any carry `resolved_into`)
+     are not flagged as dangling, and that a real historical Ledgerkit
+     commit touching a real claim's `implementation[]` path produces
+     the expected `impacted()` flag (AC17/AC18, unchanged).
+   - **Actually wire the integrity/drift CI gate into Ledgerkit's own
+     CI workflow** — not merely a library-level re-verification run
+     from outside it — demonstrated by a disposable Ledgerkit branch
+     seeding a real-shaped fault (a genuine duplicate id or dangling
+     reference added to a throwaway copy of a real register file) and
+     observing Ledgerkit's own CI fail on it, then removing the
+     fixture before merge, the same negative-fixture discipline
+     `docs/ci-enforcement-setup.md` already requires for Axiom Dev's
+     own `ci-required` gate. **Never introduced on Ledgerkit's real
+     `main`** (AC21).
 
 This plan **does not execute either PR** — both require independent
 review and explicit human approval first (§9).
@@ -422,6 +486,21 @@ review and explicit human approval first (§9).
    independent acceptance-criteria demonstration and explicit owner
    confirmation, per `docs/development-lifecycle.md`'s phase-acceptance
    procedure — the same gate Stage 2.1 and Stage 2.2 both used.
+
+## 10. Review disposition
+
+Native Codex review of this plan's first draft (PR #11, commit
+`a73b312`) found two genuine P1/P2 defects, both fixed in this
+revision, not disputed: §4.2's dangling-reference check scanned only
+the `resolved_into` direction, silently passing a `resolves`-only
+record with a missing or non-reciprocating target (fixed: both
+directions now scanned, AC19/AC20 added); and §8's delivery sequence
+could satisfy every original acceptance criterion without ever wiring
+the integrity/drift gate into Ledgerkit's own CI (fixed: PR
+2b-equivalent now requires that wiring, demonstrated on a disposable
+branch, never on real `main`, AC21 added). Neither finding required
+reopening the already-settled `related()`/`impacted()` interface
+design (§5) — both were specific to this plan's own new content.
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);

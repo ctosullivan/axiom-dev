@@ -1032,3 +1032,49 @@ ruleset or environment was created or changed by this round.
 
 This plan does not authorise BUILD; `contracts/axiom-knowledge-register-integrity.md`
 is named as a proposed future file, not created by this round.
+
+## Review corrections (2026-12-13, PR #11)
+
+### Fixed — independent fresh-context review
+
+- `planning/phase-02-stage-2.4a-protected-oracle-design.md` §5.1: an
+  unsupported "available on GitHub Free for public repositories"
+  generalisation, corrected to rest only on what is actually confirmed
+  (this repository's own active ruleset, checked directly); §5.5's
+  similar, unconfirmed claim flagged with the same caveat rather than
+  left standing on the now-corrected reasoning.
+
+### Fixed — native Codex review (2 genuine findings)
+
+- Same design document, §4/§6/§9: "trusted comparison occurs outside
+  the candidate's control" described same-job, later-step separation,
+  which does not actually isolate a candidate from a comparison step
+  sharing that job's filesystem/environment. Fixed: separate jobs
+  connected only by an artifact upload/download; added a named
+  persistence/interception counterexample to the enforcement tests.
+- `planning/phase-02-stage-2.3-implementation-plan.md` §4.2: the
+  dangling-reference check scanned only the `resolved_into` direction,
+  silently passing a `resolves`-only record with a missing or
+  non-reciprocating target. Fixed: both directions scanned; two new
+  fixtures and AC19/AC20 added.
+- Same plan, §8: the delivery sequence could satisfy every original
+  acceptance criterion without ever wiring the integrity/drift gate
+  into Ledgerkit's own CI, leaving a real future duplicate ID or
+  dangling reference free to pass Ledgerkit's existing test suite
+  unchanged — contradicting `planning/phase-02-template.md` §2.3's own
+  exit requirement. Fixed: PR 2b-equivalent now requires that wiring,
+  demonstrated on a disposable branch, never on real `main`; AC21
+  added.
+
+### Disclosed, not fixed (a process deviation, not a content defect)
+
+- This PR was opened before the independent review ran, not after, as
+  the authorising prompt's Workstream E specifies. The review still
+  happened, found real issues, and those issues are fixed above — but
+  the ordering itself deviated from the prompt as written. Recorded
+  here rather than silently corrected after the fact by pretending the
+  original ordering was followed.
+
+Both reviewers' findings are disposed above; no finding was disputed
+or deferred. CI and the governed-document validator re-run clean on
+the corrected head (see the commit this entry accompanies).
