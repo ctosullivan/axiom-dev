@@ -251,6 +251,24 @@ class UnresolvedReferenceTests(IntegrityTestCase):
         findings = integrity.check_unresolved_references(self.load(), self.repo, head)
         self.assertEqual(findings, [], "a historical pinned_at reference must validate against its own pin, not HEAD")
 
+    def test_unhashable_implementation_entry_reported_not_crashed(self):
+        """Codex finding, PR #12 commit 38d6ccc: valid YAML
+        implementation: [{}] must produce an unresolved_reference
+        finding, not an uncaught TypeError from hashing an unhashable
+        entry during set membership."""
+        sup.write_claim(self.repo, "LK-COMPAT-X-031", implementation=[{}], tests=[])
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["field"], "implementation")
+
+    def test_unhashable_tests_entry_reported_not_crashed(self):
+        sup.write_claim(self.repo, "LK-COMPAT-X-032", implementation=[], tests=[["nested", "list"]])
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["field"], "tests")
+
 
 if __name__ == "__main__":
     unittest.main()

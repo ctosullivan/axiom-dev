@@ -207,13 +207,22 @@ def check_unresolved_references(
 
         # Entries that extract_dependency_paths silently omitted (no path
         # at all, under either the structured shape or the SS5.5.1
-        # fallback) are unresolved references in their own right.
+        # fallback) are unresolved references in their own right. A
+        # non-string entry (e.g. valid YAML `implementation: [{}]`) must
+        # be checked for string-ness *before* the membership test below
+        # -- `in resolved_fields` hashes the tuple, and an unhashable
+        # entry (a dict or list) raised an uncaught TypeError instead of
+        # being reported as unresolved. Found by native Codex review of
+        # PR #12, commit 38d6ccc, with a real `implementation: [{}]`
+        # fixture that crashed the whole gate instead of producing this
+        # finding. `not isinstance(...)` short-circuits the `or` before
+        # the membership test ever runs on a non-string entry.
         for entry in native.get("implementation") or []:
-            if ("implementation", entry) not in resolved_fields:
+            if not isinstance(entry, str) or ("implementation", entry) not in resolved_fields:
                 findings.append(_unresolved("implementation", entry, claim_id,
                                              "does not parse into a path, even under the SS5.5.1 fallback"))
         for entry in native.get("tests") or []:
-            if ("tests", entry) not in resolved_fields:
+            if not isinstance(entry, str) or ("tests", entry) not in resolved_fields:
                 findings.append(_unresolved("tests", entry, claim_id,
                                              "does not parse into a path, even under the SS5.5.1 fallback"))
 

@@ -172,23 +172,39 @@ def resolve_revisions(repo_root: Path, base_ref: str, candidate_head: str) -> st
 
 
 def _diff_name_status(repo_root: Path, merge_base: str, candidate_head: str) -> list[tuple]:
-    result = _git(repo_root, "diff", "--name-status", "-M", merge_base, candidate_head)
+    """`-z`: NUL-delimited, unquoted output -- **not** the default
+    tab-separated display format, which Git's own pathname quoting
+    (`core.quotePath`, on by default) escapes a non-ASCII, tab- or
+    backslash-containing path into a different string than the one
+    actually on disk. A path change record built from the quoted form
+    would never match the real register path `extract_dependency_paths`
+    extracts, silently letting a real change through with no finding
+    at all. Found by native Codex review of PR #12, commit 38d6ccc,
+    with a real `café.py`-named fixture."""
+    result = _git(repo_root, "diff", "--name-status", "-M", "-z", merge_base, candidate_head)
     if result.returncode != 0:
         raise RevisionError(f"git diff failed between '{merge_base}' and '{candidate_head}'")
+    fields = result.stdout.split("\0")
+    if fields and fields[-1] == "":
+        fields.pop()
     entries = []
-    for line in result.stdout.splitlines():
-        if not line.strip():
-            continue
-        parts = line.split("\t")
-        status = parts[0]
-        if status.startswith("R"):
-            entries.append(("renamed", parts[2], parts[1]))
+    i = 0
+    while i < len(fields):
+        status = fields[i]
+        i += 1
+        if status.startswith("R") or status.startswith("C"):
+            old_path, new_path = fields[i], fields[i + 1]
+            i += 2
+            entries.append(("renamed", new_path, old_path))
         elif status == "A":
-            entries.append(("added", parts[1], None))
+            entries.append(("added", fields[i], None))
+            i += 1
         elif status == "D":
-            entries.append(("deleted", parts[1], None))
+            entries.append(("deleted", fields[i], None))
+            i += 1
         else:
-            entries.append(("modified", parts[1], None))
+            entries.append(("modified", fields[i], None))
+            i += 1
     return entries
 
 

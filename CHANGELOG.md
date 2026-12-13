@@ -1574,3 +1574,34 @@ Two further findings, both confirmed real:
 Two new regression tests added, each reproducing one finding directly
 with a real two-entity fixture. Contract clauses 10/11 updated to
 match. 261/261 tests pass.
+
+## PR A corrective round: native Codex review, commit 38d6ccc (2026-12-13)
+
+**Third corrective round after the initial review -- the bound
+`AGENTS.md` SS14 defaults to.** Two further findings, both confirmed
+real and fixed; per that same bound, no further Codex review is
+requested this round -- see the final report for the explicit
+disclosure.
+
+- **`_diff_name_status` parsed `git diff --name-status`'s default,
+  tab-separated display output**, which Git's own pathname quoting
+  (`core.quotePath`, on by default) escapes a non-ASCII, tab- or
+  backslash-containing path into a different string than the one
+  actually on disk -- a change record built from the quoted form never
+  matched the register's own real dependency path, silently letting a
+  real change through with no finding at all. Fixed: `-z` (NUL-delimited,
+  unquoted output), parsed field-by-field instead of by line/tab.
+- **`check_unresolved_references` raised an uncaught `TypeError`** on
+  valid YAML such as `implementation: [{}]` (a dict or list entry):
+  checking `(field, entry) not in resolved_fields` hashes the tuple,
+  and an unhashable entry crashed the whole gate instead of being
+  reported as an unresolved reference in its own right. Fixed: entry
+  type is checked before the membership test, short-circuiting before
+  any hash attempt.
+
+Four new regression tests added (two per finding: implementation[] and
+tests[] separately for the crash, and a direct `build_change_records`
+check plus a full `run_check_drift` check for the quoting fix).
+Contract clauses 5 and 9 updated to match. 264/264 tests pass, CI
+green on the pushed commit. No further Codex review requested this
+round, per the three-round bound -- see the final report.

@@ -59,7 +59,14 @@ promotes `derived.status`.
    resolving to no path at all is itself a finding. A resolved path is
    then checked for existence at `consumer_revision` (via
    `git cat-file -e`), except an `evidence[]` entry with an explicit
-   `pinned_at`, which is checked against that revision instead.
+   `pinned_at`, which is checked against that revision instead. **A
+   non-string `implementation[]`/`tests[]` entry** (valid YAML such as
+   `implementation: [{}]`) **is itself a finding**, checked before any
+   attempt to use the entry as a hashable set member — found by native
+   Codex review of PR #12, commit `38d6ccc`: the unguarded version
+   raised an uncaught `TypeError` on a dict/list entry instead of
+   reporting it, crashing the whole gate rather than collecting this
+   one diagnostic among the rest.
 
 All five checks reuse `native_adapter.extract_dependency_paths` for
 path extraction — the same function `impacted()` and the drift gate's
@@ -108,7 +115,15 @@ without redesign:
    `base_ref`, so a base branch that has advanced past the fork point
    is excluded from the candidate's own change set.
 9. **Change records** are built from
-   `git diff --name-status -M <merge_base> <candidate_head>`.
+   `git diff --name-status -M -z <merge_base> <candidate_head>`, parsing
+   the NUL-delimited, unquoted output rather than Git's default
+   tab-separated display format — found necessary by native Codex
+   review of PR #12, commit `38d6ccc`: Git's default pathname quoting
+   (`core.quotePath`, on by default) escapes a non-ASCII, tab- or
+   backslash-containing path into a different string than the one
+   actually on disk, so a change record built from the quoted display
+   form would never match the register's own real dependency path,
+   silently letting a real change through with no finding at all.
 10. **Historical register snapshots** at `merge_base` and
     `candidate_head` are read via revision-aware `git show`/`git
     ls-tree` (`load_register_index_at_revision`), never the working

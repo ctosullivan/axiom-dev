@@ -304,6 +304,25 @@ class MergeBaseAndNonFastForwardTests(DriftTestCase):
         self.assertNotIn("pkg/base_only.py", touched_paths)
         self.assertIn("pkg/feature_only.py", touched_paths)
 
+    def test_non_ascii_path_change_detected_without_quoting(self):
+        """Codex finding, PR #12 commit 38d6ccc: Git's default pathname
+        quoting (core.quotePath) escapes a non-ASCII path in
+        `--name-status`'s default (tab-separated) output into a
+        different string than the real file path -- a change record
+        built from the quoted form would never match the register's
+        own real dependency path. `-M -z` (unquoted, NUL-delimited)
+        must be used instead."""
+        sup.write_claim(self.repo, "LK-D-042", implementation=["pkg/café.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/café.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        _commit_file(self.repo, "pkg/café.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        records = drift.build_change_records(self.repo, base, head)
+        touched_paths = {r["path"] for r in records}
+        self.assertIn("pkg/café.py", touched_paths)
+        report = drift.run_check_drift(str(self.repo), base, head)
+        self.assertTrue(any(f.get("claim_id") == "LK-D-042" for f in report.obligation_findings))
+
     def test_non_fast_forward_detected_by_is_ancestor(self):
         """AC47's own detection primitive, tested directly: `old_head`
         is the SHA a previous run last validated; the branch is then
