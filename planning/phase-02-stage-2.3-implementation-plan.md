@@ -570,6 +570,28 @@ targeted YAML-field diff, not a generic text diff, since a
 unrelated edit) — represented as the `upstream:<project>` pseudo-path
 change record design §3f already specifies.
 
+**Disposition-requirement trigger, corrected after native Codex
+review of this section's first draft** — a genuine gap, not a
+restatement: `check-drift` must **not** rely solely on whether
+`api.impacted()` itself returns a finding for this targeted diff.
+Design §4's own two-case upstream rule (already settled, not reopened
+here) deliberately does **not** flag a claim that has no scope
+manifest and is already pinned at `head` by the time the change is
+evaluated — correct and intentional for `impacted()`'s own stated
+purpose (there is nothing for that function's own check to compare
+without a manifest), but wrong as the *sole* trigger for "does this
+bump require re-review," which is this plan's own, separate
+requirement (AC26), not `impacted()`'s. **Fixed**: `check-drift`
+performs its own targeted `compatibility_target` diff directly (as
+already described above) and treats **any** value change, for
+**any** claim, as requiring a disposition — independently of whether
+`api.impacted()` also happens to return a finding for it. A claim
+with no scope manifest, bumped with no disposition, must still fail;
+only a disposition matching `acknowledged_upstream_target` to the new
+value satisfies it, exactly as AC26 already states, now actually
+enforced rather than silently exempted whenever design §4's own,
+narrower, already-correct exemption happens to apply.
+
 **7.3 — Disposition and waiver binding.** **Corrected after native
 Codex review of this section's first draft** — a genuine logical
 flaw, not a wording issue: binding a disposition to "the exact `head`
@@ -745,11 +767,17 @@ Internally: resolves `base`/`head` per §7.1 (failing closed if either
 doesn't resolve), builds change records per §7.2, calls
 `integrity.check_duplicate_ids`/`check_dangling_relationships` against
 the register at `head`, calls `api.impacted()` with the built change
-records, cross-references every finding against
+records, **and separately performs its own direct
+`compatibility_target` diff per every claim per §7.2's correction**
+(never relying solely on whether `api.impacted()` itself returned an
+upstream-bump finding for a given claim, since design §4's own
+narrower exemption would otherwise let one legitimate bump shape pass
+unreviewed, §7.2). Cross-references every `impacted()` finding **and**
+every directly-detected `compatibility_target` change against
 `knowledge/impact-dispositions/` per §7.3's binding rule, and prints a
 single JSON report (matching `_print_json`'s existing convention) naming
 every mechanical-integrity violation and every unresolved/stale/waived
-impact finding by claim ID and reason.
+impact or upstream-bump finding by claim ID and reason.
 
 **Exit codes, a new, explicit convention for this subcommand
 specifically** (distinct from `get`/`find`'s existing 0/1/2, since
@@ -871,7 +899,7 @@ disposition/waiver fixture.
 | AC23 | Relevant change without disposition fails | A change touching a claim's `implementation[]`, no sidecar filed | `check-drift` exits 1, names the claim | Integration test | Test output | Exits 0, or fails without naming the claim |
 | AC24 | Relevant change with valid disposition passes — **corrected after native Codex review** | A real Git repo (per §7.4's own requirement): a commit touching the flagged path, then a disposition commit whose `acknowledged_paths` entry names that exact path at its real last-touch SHA (`git log -1 --format=%H -- <path>`, not the disposition's own, necessarily-later, commit SHA) | `check-drift` exits 0 | Integration test, real Git commits | Test output | Still exits 1 despite a matching disposition, or the test fixture substitutes an uncommitted sidecar value instead of exercising real commits |
 | AC25 | Stale disposition fails — **corrected after native Codex review** | Same real-commit setup as AC24, but a **further** real commit touches the **same flagged path again** after the disposition was filed (not merely any later commit) | `check-drift` exits 1 — the path's last-touch revision has moved past what the disposition recorded | Integration test, real Git commits | Test output | Exits 0 on a stale disposition, **or** wrongly exits 1 for an unrelated later commit that never touches the acknowledged path (over-invalidation the corrected per-path binding specifically avoids) |
-| AC26 | Upstream bump without re-review fails | `compatibility_target` changed between `base`/`head`, no disposition names the new value | `check-drift` exits 1 | Integration test | Test output | Exits 0 |
+| AC26 | Upstream bump without re-review fails, **including the no-scope-manifest case** — **corrected after native Codex review** | Two sub-cases: (a) a claim with a scope manifest, `compatibility_target` changed, manifest's `source_pin` not updated; (b) a claim with **no** scope manifest at all, bumped directly in the same commit (the exact shape design §4's own `impacted()` rule deliberately does not flag, confirmed per its own settled exemption) — both with no disposition naming the new value | `check-drift` exits 1 for **both** sub-cases — sub-case (b) is the one a naive "only consult `impacted()`'s own findings" implementation would wrongly pass | Integration test, both sub-cases | Test output, both sub-cases | Exits 0 for either sub-case — sub-case (b) passing silently is exactly the gap Codex's review found in this criterion's first draft |
 | AC27 | Explicit waiver passes, visibly | A disposition with `disposition: waived` and a matching binding key | `check-drift` exits 0, JSON report names the waiver explicitly | Integration test | Test output (inspect the JSON report content, not only the exit code) | Exits 1 despite a valid waiver, or exits 0 with no visible waiver marker (silently indistinguishable from an ordinary pass) |
 | AC28 | Malformed disposition or invalid revision fails closed | A disposition missing `reviewed_by`; separately, a `base`/`head` that does not resolve in the checkout | `check-drift` exits 1 (malformed disposition) or 2 (unresolvable revision) — never 0 | Integration test, both sub-cases | Test output | Either sub-case exits 0, silently treating it as "no impact" |
 | AC29 | Bare-path-plus-parenthetical reference resolves | Fixture mirroring `LK-DIV-INCLUDE-002`'s real shape, leading token exists (§5.5.2) | Resolves at file level, no `unresolved_reference` diagnostic, participates in `impacted()` matching | Unit test | Test output | Still flagged as unresolved, or does not participate in matching |
@@ -1108,6 +1136,28 @@ re-derived its conclusions from the real repositories and GitHub's
 API rather than trusting this plan's or the orchestrating session's
 own narrative — but it was dispatched by, and shares tooling/
 credentials with, the same session whose work it reviewed.
+
+**Round 4** (native Codex review of the above corrections, same PR,
+commit `32b2baa`): one further genuine P1, fixed — §7.2/§7.4's
+disposition-requirement trigger relied solely on whether
+`api.impacted()` itself returned a finding for an upstream bump, but
+design §4's own settled, correct exemption (a claim with no scope
+manifest, already bumped to `head`, is not flagged by `impacted()`
+itself — nothing for that function to compare) meant exactly that
+shape of legitimate bump could pass `check-drift` with **no**
+disposition at all, contrary to AC26's own stated requirement.
+**Fixed**: `check-drift` now performs its own direct
+`compatibility_target` diff, independently of `impacted()`'s own
+narrower rule, and requires a disposition for **any** detected bump
+regardless of whether `impacted()` separately flags it. AC26 extended
+with the explicit no-manifest sub-case Codex's own finding named. This
+did not require reopening `impacted()`'s own settled design — the fix
+is entirely in `check-drift`'s own, separate trigger logic, consistent
+with the discipline both this document and the authorising prompt
+apply throughout: a genuine gap in this stage's *new* content is
+fixed; an already-reviewed, correct design elsewhere is not
+second-guessed merely because this stage's own gate needs a stronger
+rule than that design ever promised to provide on its own.
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);

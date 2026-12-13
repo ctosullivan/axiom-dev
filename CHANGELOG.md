@@ -1211,3 +1211,25 @@ real code, CI and GitHub settings.
 
 Isolation achieved: Level 2 (fresh-context, same operator/session,
 best-effort), stated explicitly, not overstated.
+
+## Fourth Codex review round on this PR (2026-12-13, commit 32b2baa)
+
+### Fixed — native Codex review, round 4 (1 genuine P1 finding)
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §7.2/§7.4: the
+  disposition-requirement trigger for an upstream `compatibility_target`
+  bump relied solely on whether `api.impacted()` itself returned a
+  finding. Design §4's own settled, correct exemption (a claim with
+  no scope manifest, already bumped to `head`, is not flagged by
+  `impacted()` — nothing for that function to compare) meant exactly
+  that legitimate bump shape could pass `check-drift` with no
+  disposition at all, contrary to AC26. Fixed: `check-drift` now
+  performs its own direct `compatibility_target` diff, independently
+  of `impacted()`'s narrower rule, and requires a disposition for any
+  detected bump regardless of whether `impacted()` separately flags
+  it. AC26 extended with the explicit no-manifest sub-case.
+
+This did not require reopening `impacted()`'s own settled design — the
+fix is entirely in `check-drift`'s own, separate trigger logic. This
+is this PR's fourth corrective round; each round has fixed a real,
+independently-confirmed defect.
