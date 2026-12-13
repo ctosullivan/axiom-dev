@@ -965,3 +965,35 @@ plan below, kept in separate documents on purpose. No ADR is recorded
 for the protected-oracle architecture itself: this project's ADR
 status values (`Accepted`/`Superseded`/`Accepted (partial)`) have no
 honest way to represent a proposal awaiting a decision.
+
+## Protected-oracle architecture proposal (2026-12-13)
+
+### Added
+
+- `planning/phase-02-stage-2.4a-protected-oracle-design.md`: a
+  requirements-level (not implementation-ready) architecture proposal
+  for technically enforced oracle independence — a two-repository
+  split, execution isolation, revision binding reusing this project's
+  existing evidence conventions, an amendment process, and 11 named
+  enforcement-acceptance tests on a minimal synthetic consumer.
+
+### Findings (this planning round, verified directly against this
+### repository, not assumed)
+
+- Confirmed, by direct inspection: `ci-required`'s GitHub-App pinning
+  (`integration_id: 15368`) defends only against a **different** App
+  spoofing the check — every workflow in this repository shares that
+  same App identity, so pinning alone cannot provide independence from
+  an agent able to edit the workflow file itself. This is the concrete
+  demonstration motivating the two-repository recommendation, not a
+  hypothetical.
+- CODEOWNERS is ruled out as this standard's primary mechanism for a
+  solo-maintainer repository (GitHub will not let an account approve
+  its own PR — an existing, already-documented constraint, re-applied
+  here).
+- GitHub Actions environment-protected secrets and rulesets are both
+  confirmed available on this repository's current plan without
+  upgrade (public repository); zero environments currently configured.
+
+No ADR recorded (see above). No GitHub repository, credential,
+ruleset or environment was created or changed by this round.
