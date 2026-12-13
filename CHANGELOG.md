@@ -1155,3 +1155,28 @@ permits up to three); not disputed, not deferred.
   ... Planned" but are dated historical records of the project's
   state when each was written — correctly left unchanged, per
   `phase-02-template.md`'s own convention against rewriting history.
+
+## Third Codex review round on this PR (2026-12-13, commit 4e5788f)
+
+### Fixed — native Codex review, round 3 (2 genuine findings)
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §7.3: the
+  disposition-binding design bound an acknowledgement to "the exact
+  repository `head` it was made against," which is logically
+  circular for a version-controlled sidecar file — committing the
+  disposition changes `head` to a value the disposition could not
+  have recorded in advance. Fixed: rebound to the specific dependency
+  path's own last-touch commit, which the disposition's own commit
+  does not change. AC24/AC25 corrected; the acceptance-test
+  requirement now requires real Git-commit fixtures, not substituted
+  SHA values.
+- Same plan, §8.3: the Ledgerkit CI YAML example used bare
+  `github.sha` for `--head`, which is an ephemeral merge-commit SHA on
+  `pull_request` events (not the PR's real head, and a value that
+  changes on every base-branch update with no candidate change) —
+  contradicting §7.1's own prose contract. Fixed: uses the real PR
+  head SHA with a push-event fallback.
+
+Not disputed, not deferred. This is this PR's third corrective round;
+each round has fixed real, independently-confirmed defects, not
+stylistic disagreements.

@@ -188,9 +188,15 @@ authorisation history in the header):
   asks this plan to name explicitly; no other new CLI surface.
 - `tests/axiom_knowledge_support.py` (**changed**) — add
   `write_duplicate_claim`, `write_dangling_reference_claim`, a
-  bare-path-with-parenthetical fixture helper (§5.5), and a
-  Git-diff-change-record builder helper for `impacted()` tests,
-  following the existing `write_claim`/`write_scope_manifest` pattern
+  bare-path-with-parenthetical fixture helper (§5.5), a
+  Git-diff-change-record builder helper for `impacted()` tests, and —
+  **added after native Codex review, §7.4** — a real-Git-commit
+  builder helper (`make_git_repo`, sequential `git init`/`add`/`commit`
+  via `subprocess`, not merely files on disk) for the disposition/
+  waiver fixtures (AC22–AC28), since §7.3's binding rule is defined in
+  terms of real commit history (`git log -1 --format=%H -- <path>`),
+  which an in-memory or history-less fixture cannot exercise
+  meaningfully, following the existing `write_claim`/`write_scope_manifest` pattern
   exactly.
 - `contracts/axiom-knowledge-register-integrity.md` (**new**,
   proposed) — per `AGENTS.md` §7's own placement table ("Required
@@ -564,17 +570,32 @@ targeted YAML-field diff, not a generic text diff, since a
 unrelated edit) — represented as the `upstream:<project>` pseudo-path
 change record design §3f already specifies.
 
-**7.3 — Disposition and waiver binding.** A new Axiom-owned sidecar
-file per claim, `knowledge/impact-dispositions/<claim-id>.yaml`,
-mirroring the already-reviewed `knowledge/scope-manifests/<claim-id>.yaml`
-precedent exactly (never a change to Ledgerkit's native schema):
+**7.3 — Disposition and waiver binding.** **Corrected after native
+Codex review of this section's first draft** — a genuine logical
+flaw, not a wording issue: binding a disposition to "the exact `head`
+this disposition was made against" is incoherent for a
+version-controlled sidecar file, because *committing the disposition
+file itself* changes the repository's `head` to a new SHA the
+disposition cannot have recorded in advance (it doesn't exist yet at
+authoring time) — no ordinary PR workflow could ever produce a
+disposition whose recorded revision equals the commit that contains
+it. The corrected design binds to **the dependency's own last-touched
+revision**, which the disposition commit itself does not change,
+removing the circularity entirely. A new Axiom-owned sidecar file per
+claim, `knowledge/impact-dispositions/<claim-id>.yaml`, mirroring the
+already-reviewed `knowledge/scope-manifests/<claim-id>.yaml` precedent
+exactly (never a change to Ledgerkit's native schema):
 
 ```yaml
 claim_id: <the claim this disposition covers>
 disposition: acknowledged | waived
-acknowledged_through_revision: <the exact consumer-repository commit
-  SHA this disposition was made against — binds it to one specific
-  impacted() finding, not "any future change">
+acknowledged_paths:
+  - path: <the specific implementation[]/tests[]/evidence[] file
+      path impacted() flagged for this claim>
+    at_revision: <the commit SHA that last touched this exact path,
+      as of review time — `git log -1 --format=%H -- <path>`, not
+      the overall repository head, which the disposition's own
+      commit would otherwise change>
 acknowledged_upstream_target: <required only when the disposition
   covers an upstream.compatibility_target change, not a Ledgerkit
   commit — the new compatibility_target value this disposition
@@ -588,35 +609,40 @@ waiver_scope: <required only when disposition: waived — exact, narrow
 ```
 
 **Binding rule, stated precisely**: a disposition satisfies a specific
-`impacted()` finding for claim `X` **only if** `claim_id` matches
-**and** either `acknowledged_through_revision` equals the exact `head`
-of the change record being evaluated, or (for an upstream-bump
-finding) `acknowledged_upstream_target` equals the exact new
-`compatibility_target` value. **This is what makes a stale
-acknowledgement unable to silently satisfy a later change**: the
-binding key is the specific `(claim_id, head)` or `(claim_id,
-upstream_target)` pair, not "any disposition ever filed for this
-claim" — a commit after the acknowledged one that again touches the
-same claim's dependencies produces a new `impacted()` finding with a
-different `head`, which the old disposition's recorded revision no
-longer matches, so it is treated as unacknowledged again, automatically,
-with no separate staleness-detection logic required. A waiver follows
-the same binding rule; its `waiver_scope` is reviewed through an
-ordinary PR touching `knowledge/impact-dispositions/`, per `AGENTS.md`
-§9's existing review discipline — no new human-approval-boundary
-category is introduced beyond what `AGENTS.md` §11 already lists, since a waiver
-here is a knowledge-affecting commit like any other, not a governance
-or phase-completion action.
+`impacted()` finding for claim `X` on path `P` **only if** `claim_id`
+matches **and** `acknowledged_paths` names `P` with an `at_revision`
+equal to `git log -1 --format=%H -- P` evaluated at the current `head`
+— i.e. the commit that most recently touched `P` has not changed
+since the disposition was filed. For an upstream-bump finding,
+`acknowledged_upstream_target` must equal the exact new
+`compatibility_target` value, unchanged from the prior design (no
+circularity there — it names a *value*, not a *revision the
+disposition's own commit could retroactively invalidate*). **This is
+what makes a stale acknowledgement unable to silently satisfy a later
+change, without also being invalidated by unrelated commits that
+never touch the acknowledged path**: a further commit elsewhere in the
+same PR does not change `P`'s own last-touch revision, so the
+disposition remains valid; a further commit that touches `P` *again*
+changes that revision, making the disposition stale automatically, no
+separate staleness-detection logic required. A waiver follows the
+same binding rule; its `waiver_scope` is reviewed through an ordinary
+PR touching `knowledge/impact-dispositions/`, per `AGENTS.md` §9's
+existing review discipline — no new human-approval-boundary category
+is introduced beyond what `AGENTS.md` §11 already lists, since a
+waiver here is a knowledge-affecting commit like any other, not a
+governance or phase-completion action.
 
 **7.4 — Acceptance tests, exactly the table the authorising prompt
-specifies:**
+specifies, each requiring an end-to-end fixture built from real Git
+commits (per Codex's own review), not a sidecar value merely
+substituted to match an uncommitted `head`:**
 
 | Condition | Required outcome | Mechanism |
 |---|---|---|
 | Unrelated source change | Pass | No `impacted()` finding for any claim → nothing to disposition |
-| Relevant source change without required disposition | Fail | `impacted()` finds the claim; no matching disposition sidecar exists for the current `head` |
-| Relevant source change with valid reviewed disposition | Pass | Disposition's `acknowledged_through_revision` matches current `head` exactly |
-| Relevant source change with stale disposition | Fail | Disposition exists but names an earlier `head` than the current one — §7.3's binding rule |
+| Relevant source change without required disposition | Fail | `impacted()` finds the claim; no disposition names the flagged path at its current last-touch revision |
+| Relevant source change with valid reviewed disposition | Pass | Disposition's `acknowledged_paths` entry for the flagged path has `at_revision` equal to that path's actual last-touch commit |
+| Relevant source change with stale disposition | Fail | A **further** real commit touches the same path again after the disposition was filed, changing its last-touch revision — the recorded `at_revision` no longer matches |
 | Upstream revision bump without required re-review | Fail | `upstream:<project>` finding (design §4's two-case rule); no disposition's `acknowledged_upstream_target` matches the new value |
 | Explicitly authorised, applicable waiver | Pass with visible waiver | Disposition's `disposition: waived` field present and matching; the CLI's output names the waiver explicitly, never silently treats it as an ordinary pass |
 | Malformed disposition or invalid comparison input | Fail | A disposition sidecar that fails its own schema check (missing `reviewed_by`, mismatched `claim_id`), or §7.1's revision-resolution failure — both fail closed, never silently treated as "no impact" |
@@ -731,8 +757,25 @@ register-drift:
       run: |
         "$(git rev-parse --show-toplevel)/dev-docs/tools/axiom_knowledge/axiom-knowledge" \
           check-drift --base "${{ github.event.pull_request.base.sha || github.event.before }}" \
-                      --head "${{ github.sha }}"
+                      --head "${{ github.event.pull_request.head.sha || github.sha }}"
 ```
+
+**Corrected after native Codex review**: the original snippet's
+`--head` used bare `github.sha` unconditionally — correct for a
+`push` event, but wrong for a `pull_request` event, where GitHub
+Actions sets `github.sha` to the SHA of an **ephemeral, locally
+created merge commit** (the PR's head merged into its base), not the
+PR's own head commit — directly contradicting §7.1's own stated
+contract one paragraph above, which already specified
+`github.event.pull_request.head.sha` correctly in prose but was not
+carried into this YAML example. Beyond being merely wrong, that
+ephemeral merge commit's SHA **changes whenever the base branch
+updates, even with no candidate change at all** — which would have
+invalidated every disposition's `acknowledged_paths` entries for no
+real reason, since §7.3's binding rule is keyed off real commit SHAs
+a path was actually last touched at. The corrected expression uses
+the real PR head SHA, falling back to `github.sha` only for the
+`push` case (where it is already correct, per §7.1).
 
 No `pip install` step of its own — the launcher self-bootstraps (§1),
 confirmed directly from the real script, not assumed. No change to
@@ -796,8 +839,8 @@ disposition/waiver fixture.
 | AC21 | Consumer-side CI enforcement actually wired into Ledgerkit | PR B's real Ledgerkit integration (§8.3) | Ledgerkit's own CI runs `check-drift` against its real register in a dedicated job; a seeded real-shaped fault fails it | PR B's own CI run against a disposable seeded-fault branch (never on Ledgerkit's real `main`) | CI log from the disposable branch, reverted before merge | Ledgerkit's CI remains unchanged by this stage, or the seeded fault is demonstrated only in Axiom Dev's own fixtures |
 | AC22 | Unrelated source change passes | A change touching no claim's dependencies | `check-drift` exits 0 | Integration test (synthetic) + PR B real-data run | Test/CI output | Flagged despite no dependency touched |
 | AC23 | Relevant change without disposition fails | A change touching a claim's `implementation[]`, no sidecar filed | `check-drift` exits 1, names the claim | Integration test | Test output | Exits 0, or fails without naming the claim |
-| AC24 | Relevant change with valid disposition passes | Same as AC23, plus a disposition sidecar whose `acknowledged_through_revision` matches `head` exactly | `check-drift` exits 0 | Integration test | Test output | Still exits 1 despite a matching disposition |
-| AC25 | Stale disposition fails | Same as AC24, but a further commit changes `head` again without a new disposition | `check-drift` exits 1 — the old disposition's recorded revision no longer matches | Integration test | Test output | Exits 0 on a stale, non-matching disposition — exactly what §7.3's binding rule exists to prevent |
+| AC24 | Relevant change with valid disposition passes — **corrected after native Codex review** | A real Git repo (per §7.4's own requirement): a commit touching the flagged path, then a disposition commit whose `acknowledged_paths` entry names that exact path at its real last-touch SHA (`git log -1 --format=%H -- <path>`, not the disposition's own, necessarily-later, commit SHA) | `check-drift` exits 0 | Integration test, real Git commits | Test output | Still exits 1 despite a matching disposition, or the test fixture substitutes an uncommitted sidecar value instead of exercising real commits |
+| AC25 | Stale disposition fails — **corrected after native Codex review** | Same real-commit setup as AC24, but a **further** real commit touches the **same flagged path again** after the disposition was filed (not merely any later commit) | `check-drift` exits 1 — the path's last-touch revision has moved past what the disposition recorded | Integration test, real Git commits | Test output | Exits 0 on a stale disposition, **or** wrongly exits 1 for an unrelated later commit that never touches the acknowledged path (over-invalidation the corrected per-path binding specifically avoids) |
 | AC26 | Upstream bump without re-review fails | `compatibility_target` changed between `base`/`head`, no disposition names the new value | `check-drift` exits 1 | Integration test | Test output | Exits 0 |
 | AC27 | Explicit waiver passes, visibly | A disposition with `disposition: waived` and a matching binding key | `check-drift` exits 0, JSON report names the waiver explicitly | Integration test | Test output (inspect the JSON report content, not only the exit code) | Exits 1 despite a valid waiver, or exits 0 with no visible waiver marker (silently indistinguishable from an ordinary pass) |
 | AC28 | Malformed disposition or invalid revision fails closed | A disposition missing `reviewed_by`; separately, a `base`/`head` that does not resolve in the checkout | `check-drift` exits 1 (malformed disposition) or 2 (unresolvable revision) — never 0 | Integration test, both sub-cases | Test output | Either sub-case exits 0, silently treating it as "no impact" |
@@ -955,6 +998,31 @@ already-settled `related()`/`impacted()` interface design (§6) itself
 — every correction was specific to this plan's own content, consistent
 with the authorising prompt's instruction not to reopen settled
 architectural decisions without a demonstrated material defect.
+
+**Round 3** (native Codex review of this Finding-A–E revision, same
+PR, commit `4e5788f`): two further genuine findings, both fixed —
+
+- **P1**: §7.3's original disposition-binding design was logically
+  circular — binding an acknowledgement to "the exact repository
+  `head` it was made against" is impossible for a version-controlled
+  sidecar file, since committing the disposition itself necessarily
+  produces a new `head` the disposition could not have recorded in
+  advance. **Fixed**: rebound to the specific dependency path's own
+  last-touch commit (`git log -1 --format=%H -- <path>`), which the
+  disposition's own commit does not change — removing the circularity
+  and, as a side benefit, making staleness detection more precise
+  (only a further change to the *same* path invalidates it, not any
+  unrelated later commit). AC24/AC25 corrected to match, and the
+  acceptance-test requirement was strengthened to require fixtures
+  built from real Git commits, not substituted SHA values.
+- **P2**: the Ledgerkit CI YAML example's `--head` used bare
+  `github.sha`, which GitHub Actions sets to an ephemeral, locally
+  created merge-commit SHA on `pull_request` events — not the PR's
+  actual head commit, and a value that changes whenever the base
+  branch updates even with no candidate change. **Fixed**: uses
+  `github.event.pull_request.head.sha` with a `github.sha` fallback
+  for the `push` case, matching §7.1's own prose contract, which the
+  YAML example had not actually carried through correctly.
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);
