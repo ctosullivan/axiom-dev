@@ -1,6 +1,9 @@
 # Phase 2 — Evidence-first Ledgerkit development and reusable template
 
-**Status: Proposed implementation plan; Phase 2 is Planned.**
+**Status: Proposed implementation plan; Phase 2 is In progress**
+(Stages 2.1–2.2 Completed; corrected 2026-12-13, per
+`planning/prompts/010-stage-2.3-implementation-readiness-corrections.md` —
+this status line had not been updated when Stages 2.1/2.2 completed).
 The owner has approved the template-first direction and explicitly excluded
 template A/B testing. **This document proposes sequencing and acceptance
 criteria; it is not permission to implement** until each focused increment,
@@ -20,9 +23,13 @@ an aspiration):
 2. **This document** — objective, six-stage sequence, non-goals,
    architectural boundaries. Stop here if you only need orientation.
 3. The **one** stage plan you are executing (currently
-   [`planning/phase-02-stage-2.2-plan.md`](phase-02-stage-2.2-plan.md) —
-   Stage 2.1 is Completed and archived,
-   [`planning/archive/phase-02-stage-2.1/README.md`](archive/phase-02-stage-2.1/README.md)) —
+   [`planning/phase-02-stage-2.3-implementation-plan.md`](phase-02-stage-2.3-implementation-plan.md),
+   not yet authorised for BUILD — its predecessor is
+   [`planning/phase-02-stage-2.3-plan.md`](phase-02-stage-2.3-plan.md).
+   Stages 2.1 and 2.2 are both Completed and archived,
+   [`planning/archive/phase-02-stage-2.1/README.md`](archive/phase-02-stage-2.1/README.md)
+   and
+   [`planning/archive/phase-02-stage-2.2/README.md`](archive/phase-02-stage-2.2/README.md)) —
    self-contained for that stage's own scope.
 4. **Only the cross-cutting contract(s) that stage plan actually
    references** — it names them explicitly, you do not need to read

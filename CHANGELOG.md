@@ -1099,3 +1099,59 @@ the corrected head (see the commit this entry accompanies).
 
 This is this corrective cycle's second round (`AGENTS.md` §14 step 7
 permits up to three); not disputed, not deferred.
+
+## Stage 2.3 implementation-readiness corrections (2026-12-13, PR #11)
+
+### Changed
+
+- `planning/phase-02-stage-2.3-implementation-plan.md`: substantially
+  revised to resolve five independent implementation-readiness
+  findings (A–E), per
+  `planning/prompts/010-stage-2.3-implementation-readiness-corrections.md`:
+  - **Finding A**: added an end-to-end source-drift enforcement
+    contract — revision establishment, change-record construction,
+    an Axiom-owned disposition/waiver sidecar
+    (`knowledge/impact-dispositions/<claim-id>.yaml`, mirroring the
+    existing scope-manifest precedent) with an exact binding rule
+    preventing a stale acknowledgement from silently satisfying a
+    later change, and the seven-condition acceptance table the
+    authorising prompt specified verbatim.
+  - **Finding B**: a full, direct inventory of all 49 live Ledgerkit
+    compat-register entries (not the four example files named in the
+    prompt) found 100% of non-colon `implementation[]`/`tests[]`
+    references resolve under a deterministic, filesystem-verified
+    normalisation rule, and zero genuinely ambiguous/malformed
+    entries — no Ledgerkit record corrections needed.
+  - **Finding C**: added a requirements-to-acceptance traceability
+    matrix, surfacing one previously-unnamed deferral (historical ID
+    reuse via base/head comparison's own limits) that now requires an
+    explicit owner decision rather than being silently absent.
+  - **Finding D**: found the prior draft's proposed new Axiom-Dev-side
+    CI job (`ci_integrity_gate.py`) was unnecessary — the existing
+    `python-unit-tests` job already covers synthetic fixtures with no
+    workflow change. Removed it; specified a real new job belongs in
+    Ledgerkit's own CI, with a concrete `check-drift` CLI subcommand
+    and exit-code contract as the consumer-validation interface.
+  - **Finding E**: corrected `phase-02-template.md`'s stale "Planned"
+    status and stale minimum-reading-path pointer, and —
+    found only by directly checking for the exact heading named —
+    `planning/ROADMAP.md`'s own separate stale Phase 2 section
+    heading, missed by the prior round's reconciliation.
+- `planning/phase-02-template.md`: status line and minimum-reading
+  path corrected (Finding E).
+- `planning/ROADMAP.md`: Phase 2 section heading corrected from
+  "(Planned)" to "(In progress)" (Finding E, caught by this round's
+  own direct verification, not assumed already fixed).
+
+### Verified, confirmed unchanged by this round
+
+- Ledgerkit's pinned Axiom revision, launcher self-bootstrap mechanism,
+  CI workflow, GitHub enforcement settings (no ruleset, no classic
+  branch protection, confirmed with an admin-level credential) and
+  zero-mandatory-dependency contract were all re-inspected directly
+  this round — see the implementation plan's own §1.
+- `planning/phase-02-roadmap-refinement.md` and
+  `planning/phase-02-planning-review.md` both still describe "Phase 2
+  ... Planned" but are dated historical records of the project's
+  state when each was written — correctly left unchanged, per
+  `phase-02-template.md`'s own convention against rewriting history.

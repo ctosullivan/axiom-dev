@@ -36,7 +36,7 @@ explicitly discloses the historical outstanding conditions. Phase 1
 completion is not evidence that those conditions were subsequently
 retested or resolved.
 
-## Phase 2 — Practical value, then template extraction (Planned)
+## Phase 2 — Practical value, then template extraction (In progress)
 
 **Objective:** show the full UNDERSTAND → SPECIFY → ASSESS IMPACT → BUILD
 → VERIFY → RECONCILE lifecycle works on real Ledgerkit development,

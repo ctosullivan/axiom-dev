@@ -9,7 +9,9 @@ acceptance criteria with explicit verification method and failure
 condition. **This plan does not itself authorise BUILD.** Independent
 review and explicit human approval remain required, the same gate
 every prior Phase 2 stage used. Authorised by
-`planning/prompts/009-repository-reconciliation-roadmap-refinement-stage-2.3-planning.md`.
+`planning/prompts/009-repository-reconciliation-roadmap-refinement-stage-2.3-planning.md`
+and, for this revision,
+`planning/prompts/010-stage-2.3-implementation-readiness-corrections.md`.
 Explicitly **not** the protected-oracle project
 (`planning/phase-02-stage-2.4a-protected-oracle-design.md`) — that is
 a different problem (authority over the record), this is the
@@ -28,7 +30,7 @@ repository's `main` at commit `58b680c896b9dd6f4e98bcdd65db2807079260e8`):
 | `scope_manifest.py` | 144 | the five-check scope gate |
 | `events.py` | 70 | JSONL event logging |
 | `errors.py` | 46 | `RepositoryNotFoundError`, `RegisterNotFoundError`, `NotFoundError`, `MalformedError`, `InvalidQueryError` |
-| `cli.py` / `__main__.py` | 109 / 11 | CLI wrapper |
+| `cli.py` / `__main__.py` | 109 / 11 | CLI wrapper (argparse subcommands `get`/`find`/`task-start`/`task-accepted`; exit 0 success, 1 on any `AxiomKnowledgeError`, 2 on a malformed invocation argparse itself rejects) |
 
 Existing test coverage: 173 tests under `tests/` (`PYTHONPATH=src
 python3 -m unittest discover -s tests -v`), of which 32 are in
@@ -67,10 +69,10 @@ distinct from the dangling-`resolved_into`/`resolves` gap, which has
   reviewer metadata also happens to be missing. Confirmed latent
   against Ledgerkit's real register (both real `verified` claims carry
   `verified_by`/`verified_date`, so the vulnerable branch is never hit
-  today), not actively triggered — §3 below is the narrow fix.
+  today), not actively triggered — §4 below is the narrow fix.
 - Native-register identity/reference integrity
   (`planning/phase-02-planning-review.md` §10) — above.
-- `related()`/`impacted()` do not exist — §5 below.
+- `related()`/`impacted()` do not exist — §6 below.
 
 **Outstanding verification qualifications carried from Stage 2.2's
 closeout, unchanged by this plan:** the fresh-context acceptance test
@@ -78,45 +80,115 @@ achieved best-effort, not strict, isolation; improved development
 effectiveness remains unproven; neither qualification is this stage's
 to resolve.
 
+**Ledgerkit baseline, re-inspected directly this round
+(2026-12-13, `planning/prompts/010-...md`), not assumed from a prior
+session's summary:**
+
+- `main` is in sync with `origin/main` (one untracked, gitignored
+  `vendor.toml` left over from CodeCompass's retirement, unrelated to
+  this plan). The pinned Axiom revision
+  (`dev-docs/tools/axiom_knowledge/PINNED-REVISION.md`) is commit
+  `1dbb0abfdef567ec9f3d11595d5efcc0b25e9819` — Axiom Dev PR #6's merge
+  commit, **not** the current `main` head. This is expected and
+  correct (Stage 2.2 PR 2a's own code, which is what Ledgerkit
+  installed; PR #8's later corrections were to the *migration handoff
+  plan and installation instructions*, already reflected in how
+  Ledgerkit actually installed it, not to `src/axiom_knowledge/`
+  itself) — not a drift defect, but §11's delivery sequence must bump
+  this pin to whatever Stage 2.3's own PR A merges as, per existing
+  convention.
+- The launcher (`dev-docs/tools/axiom_knowledge/axiom-knowledge`)
+  **self-bootstraps its own dedicated virtualenv** (Python 3.13 +
+  pinned PyYAML) on first invocation, gitignored, never committed,
+  idempotent, and entirely independent of `pyproject.toml`
+  (`dependencies = []`, confirmed unchanged, Ledgerkit's
+  zero-mandatory-dependency contract genuinely intact). This directly
+  answers the authorising prompt's Finding D instruction to "avoid
+  adding a new runtime dependency to Ledgerkit": a
+  new CI step can invoke the launcher directly on a fresh runner with
+  no separate dependency-installation step of its own — the launcher
+  already handles it, confirmed by reading the actual script, not
+  assumed from its own comment.
+- Ledgerkit's real CI (`.github/workflows/tests.yml`) is a 5-leg
+  Python matrix (3.8/3.9 on `ubuntu-24.04`, 3.10–3.12 on
+  `ubuntu-latest`), each running `pip install -e ".[pandas]"` then
+  `python -m unittest discover -s tests -t . -v`. **No step in this
+  workflow currently touches `axiom_knowledge` or the launcher at
+  all** — confirmed by reading the actual workflow file, not inferred.
+  `actions/checkout@v4` here uses its default `fetch-depth: 1`
+  (shallow) — relevant to §8 below, since a shallow checkout would not
+  have a PR's base commit available for `git diff`.
+- Ledgerkit's GitHub enforcement, checked directly with an
+  **admin-level** connected credential (`gh api
+  repos/ctosullivan/ledgerkit --jq .permissions` reports
+  `admin: true`, ruling out the permission-insufficiency ambiguity
+  that applied to a weaker credential): `gh api
+  repos/ctosullivan/ledgerkit/rulesets` returns an empty list `[]` —
+  a successful, non-error response, not a 404/403 — meaning no
+  ruleset is configured, not merely unreadable. The classic
+  branch-protection endpoint still returns 404, which (as
+  `docs/ci-enforcement-setup.md` already notes for Axiom Dev's own
+  repository, where it 404s even with an active ruleset) does not by
+  itself distinguish "no classic protection" from "protection exists
+  but this endpoint doesn't surface ruleset-based protection" — but
+  combined with the empty, successful ruleset list and admin-level
+  access, the honest conclusion is: **Ledgerkit currently has no
+  GitHub-enforced branch protection on `main` of either kind.** This
+  is a material difference from Axiom Dev's own repository (which
+  does have an active ruleset) — do not assume the two repositories
+  share the same enforcement posture. No configuration was changed;
+  this is a reconciled observation only, per this round's explicit
+  non-authorisation to touch GitHub settings.
+- The full real compat-register (49 live `.yaml` files directly under
+  `dev-docs/compat-register/`, excluding `examples/`, which
+  `load_register`'s own non-recursive glob already never descends
+  into — confirmed by direct inspection, not merely cited from the
+  schema's own text) was inventoried in full for §5.5 below, not
+  sampled from the four files the authorising prompt named as
+  examples.
+
 ## 2. Scope
 
-**In scope — four independent, separately testable pieces:**
+**In scope — five independent, separately testable pieces** (a fifth
+was added this round, Finding A's enforcement contract — see §2
+authorisation history in the header):
 
 1. **Native-register identity/reference integrity** — a whole-register
-   scan, distinct from per-id lookup (§4).
+   scan, distinct from per-id lookup (§5).
 2. **`related(id)`/`impacted(changes)`** — build against the existing,
-   unchanged interface design (§5).
+   unchanged interface design (§6).
 3. **`axiom-dev#9`'s fix** — the narrow `translate()` precedence
-   correction (§3).
-4. **A deterministic CI gate** wiring all three into
-   `.github/workflows/deterministic-checks.yml` (§6).
+   correction (§4).
+4. **An end-to-end source-drift enforcement contract** — from a
+   detected `impacted()` finding to an actual CI failure, including
+   disposition/waiver binding (§7, new this round).
+5. **Consumer-side CI wiring**, at the correct granularity for each of
+   the five enforcement levels Finding D distinguishes (§8, revised
+   this round — see that section for what changed and why).
 
 **Proposed new/changed files:**
 
 - `src/axiom_knowledge/integrity.py` (**new**) — whole-register
-  identity/reference-integrity scan (§4). Kept separate from
-  `native_adapter.py` because it operates on a `RegisterIndex` as a
-  whole (cross-record checks), not on one record at a time, which is
-  every existing function in that module's actual shape.
+  identity/reference-integrity scan (§5), plus the reference-format
+  normalisation fallback (§5.5). Kept separate from `native_adapter.py`
+  because it operates on a `RegisterIndex` as a whole (cross-record
+  checks), not on one record at a time, which is every existing
+  function in that module's actual shape.
 - `src/axiom_knowledge/api.py` (**changed**) — add `related(repo_root,
   claim_id, task_id=None)` and `impacted(repo_root, changes,
   task_id=None)`, following `get`/`find`'s existing structure (resolve
   repo/register root, load index, do the work, log an event, return).
 - `src/axiom_knowledge/native_adapter.py` (**changed**) — reorder
-  `translate()`'s precedence (§3); no other behaviour changes.
+  `translate()`'s precedence (§4); no other behaviour changes.
 - `src/axiom_knowledge/errors.py` (**changed**) — add
   `InvalidChangeSpecError` (`impacted()`'s malformed-request case,
-  design §4) and `DuplicateIdError`/`DanglingReferenceError` if the CI
-  gate's own script (not the library) needs named exceptions distinct
-  from its dict-shaped diagnostic output — to be settled at BUILD time
-  against which shape a seeded-fault test actually needs, not
-  pre-decided here as a speculative addition.
-- `.github/scripts/ci_integrity_gate.py` (**new**) — the register-wide
-  seeded-fault gate (§6), analogous in structure to the existing
-  `.github/scripts/ci_required_gate.py`, but checking register
-  content, not aggregating other jobs' pass/fail.
+  design §4).
+- `src/axiom_knowledge/cli.py` (**changed**) — add a `check-drift`
+  subcommand (§8.2), the **consumer-validation interface** Finding D
+  asks this plan to name explicitly; no other new CLI surface.
 - `tests/axiom_knowledge_support.py` (**changed**) — add
-  `write_duplicate_claim`, `write_dangling_reference_claim`, and a
+  `write_duplicate_claim`, `write_dangling_reference_claim`, a
+  bare-path-with-parenthetical fixture helper (§5.5), and a
   Git-diff-change-record builder helper for `impacted()` tests,
   following the existing `write_claim`/`write_scope_manifest` pattern
   exactly.
@@ -129,25 +201,87 @@ to resolve.
   here. **Not in `schemas/governed-documents.txt`** until it exists
   and is reviewed — adding it prematurely would fail the validator
   closed against a file that doesn't exist yet.
+- `knowledge/impact-dispositions/<claim-id>.yaml` (**new, per-claim,
+  created as needed during real use, not by this PR**) — the
+  disposition/waiver record §7.3 specifies, mirroring
+  `knowledge/scope-manifests/<claim-id>.yaml`'s existing, already-
+  reviewed precedent exactly (an Axiom-owned sidecar file, never a
+  change to Ledgerkit's native schema).
+- **Removed from the prior draft of this plan, as over-engineering**:
+  `.github/scripts/ci_integrity_gate.py`, a proposed new Axiom-Dev-side
+  CI job analogous to `ci_required_gate.py`. §8 explains why this was
+  wrong and what replaces it.
 
 **Dependencies:** none beyond what `src/axiom_knowledge/` already
-requires (PyYAML). No new runtime dependency.
+requires (PyYAML). No new runtime dependency — confirmed against
+Ledgerkit's actual `pyproject.toml` and launcher this round (§1), not
+only asserted in principle.
 
 **Explicit non-goals, unchanged from the requirements plan:** no
 automatic semantic verdict anywhere in `impacted()`'s output; no fix
 to EC-022 or any other Ledgerkit accounting defect; no claim of
 improved development effectiveness; no graph database, embeddings, or
-hosted service.
+hosted service; no protected-oracle infrastructure (Stage 2.4a's own
+scope, not pulled forward here).
 
 **Compatibility requirement:** every existing `get`/`find` test (173
 current) must continue passing unchanged — this stage adds behaviour,
 it does not change `get`/`find`'s existing contract. `translate()`'s
-fix (§3) must not change any of the 32 existing native-adapter tests'
+fix (§4) must not change any of the 32 existing native-adapter tests'
 expected results, confirmed by a differential run of the full existing
-suite before and after (design §6's own test 4 requirement, restated
-here as a compatibility gate).
+suite before and after.
 
-## 3. Issue #9 — precedence fix
+## 3. Requirements-to-acceptance traceability (Finding C)
+
+Reconciled against `planning/phase-02-stage-2.3-plan.md` (the
+requirements predecessor), `planning/phase-02-template.md` §2.3,
+`planning/ROADMAP.md`'s Stage 2.3 row, `planning/phase-02-knowledge-api-design.md`,
+and the relevant ADRs (0002 knowledge architecture, 0008 §Decision 5
+on deterministic CI). No requirement below is silently narrowed from
+what any of those sources already states; where this plan proposes
+deferral, that is named as a deferral, not an omission.
+
+| Requirement | Source | Enforcement status | Acceptance criteria |
+|---|---|---|---|
+| Schema completeness and field validity | `phase-02-template.md` §2.3 | **To be implemented**, Stage 2.3 | AC4.4 (`upstream.compatibility_target` presence/non-"latest") |
+| Malformed records the native adapter already catches (bad `id`, non-mapping `upstream`/`ledgerkit`) | `native_adapter.py` lines 80–113 | **Already mechanically enforced**, pre-existing | Covered by existing 32-test suite, unchanged by this plan |
+| Duplicate IDs | ADR 0002; `phase-02-template.md` §2.3 | **Partially implemented** (per-id lookup only); **to be completed**, Stage 2.3 | AC1 |
+| Stable identity, prohibited silent ID reuse | ADR 0002 Decision 4 | **Deferred, named explicitly, requires owner approval to accept as deferred** — see §5.6 | — (no AC; §5.6 states why and what would be needed) |
+| Dangling/non-reciprocal relationships, both directions | `phase-02-knowledge-api-design.md` §6 | **To be implemented**, Stage 2.3 | AC2, AC3, AC4(a), AC19, AC20 |
+| Explicit `related`-claim references | `phase-02-knowledge-api-design.md` §4 | **To be implemented**, Stage 2.3 | AC8, AC9 |
+| Resolvable local source/evidence references, including the real register's actual reference formats | `phase-02-knowledge-api-design.md` §3f; this round's Finding B | **To be implemented**, Stage 2.3, with a normalisation rule grounded in a full real-register inventory | AC10–AC13, AC29–AC31 |
+| Required source-revision information | `phase-02-template.md` §2.3 | **To be implemented**, Stage 2.3 | AC4.4 |
+| Relevant change-to-claim impact | ADR 0008 Decision 5; `phase-02-knowledge-api-design.md` §4 | **To be implemented**, Stage 2.3 (library); **to be demonstrated on real data**, PR B | AC10, AC11, AC21 |
+| Required impact disposition and waiver handling | This round's Finding A | **To be implemented**, Stage 2.3 (new this round — not previously specified anywhere, confirmed by checking the requirements plan and knowledge-API design, neither of which names a disposition/waiver mechanism) | AC22–AC28 |
+| `axiom-dev#9`'s precedence correction | Issue #9; Stage 2.2 closeout's conditional deferral | **To be implemented**, Stage 2.3 (owner-conditioned — Stage 2.2's own completion was conditioned on this) | AC5, AC6, AC7 |
+| Existing API compatibility (`get`/`find` unchanged) | Stage 2.2's own contract | **Already mechanically enforced** via the existing 173-test suite | AC7 (differential run) |
+| Consumer-side CI integration | `phase-02-template.md` §2.3 ("Demonstrate CI on the consuming Ledgerkit integration, not only fixtures in Axiom Dev") | **To be implemented**, PR B, at the corrected granularity (§8) | AC21, AC32 |
+| No automatic semantic verdict | ADR 0008 Decision 5; this plan's own non-goal | **Already a design invariant**; **re-checked**, Stage 2.3 | AC14 |
+| Mechanically-gated vs. procedural distinction stated honestly | `AGENTS.md` §14; `docs/ci-enforcement-setup.md` | **Already established convention**; **applied**, Stage 2.3 | AC16, AC32, §8 |
+
+**Historical ID reuse, addressed explicitly per the authorising
+prompt's own question.** The smallest adequate mechanism is a
+**base/head comparison, not a full Git-history walk**: `impacted()`
+already receives `base`/`head` change records (§6); a `added`
+change record for a path, where that path's filename encodes an ID
+already present at `base` under a *different* file (a rename Git
+itself did not report as a rename, which is the only way ID reuse
+could occur without also tripping the ordinary duplicate-ID check at
+`head`), is the one case worth naming. **Deferred, not implemented
+this round**: this is a narrow, low-probability edge case (Git's own
+rename detection already covers the common case, and Ledgerkit's real
+register has never exhibited this shape — confirmed by this round's
+full inventory, §1), and a full-history walk is disproportionate
+machinery for a case that, if it occurred, the ordinary duplicate-ID
+check (AC1) would also catch the moment both files coexist even
+transiently in the same `head`. **Consequence of deferring**: an ID
+reused *without* ever coexisting with its predecessor in a single
+checked commit (an unusual, deliberately-obscured case) would not be
+caught by base/head comparison alone. **Requires owner approval to
+accept as a named, bounded limitation** rather than building history-walk
+machinery speculatively — flagged in §12 for that decision.
+
+## 4. Issue #9 — precedence fix
 
 **Reproduction** (direct, against current `main`, not assumed): a
 claim with `native.status: "verified"`, no `verified_by`/`verified_date`,
@@ -187,9 +321,9 @@ full existing 32-test native-adapter suite before and after the fix
 and confirm every existing assertion's result is unchanged — only the
 new tests above introduce new expected values.
 
-## 4. Identity and reference integrity
+## 5. Identity and reference integrity
 
-**4.1 — Duplicate ID, whole-register.** New function
+**5.1 — Duplicate ID, whole-register.** New function
 `integrity.check_duplicate_ids(index: RegisterIndex) ->
 list[dict]`, reading `index.duplicate_ids` (already populated by
 `load_register`, §1) and returning one diagnostic per duplicated id
@@ -202,7 +336,7 @@ its result silently — exact mechanism decided at BUILD time against
 whichever is the smaller diff) so a duplicate id is visible to a
 `find()`-based scan, not only to a `get()` of its exact id.
 
-**4.2 — Dangling `resolved_into`/`resolves`, both directions.**
+**5.2 — Dangling `resolved_into`/`resolves`, both directions.**
 **Corrected after independent (Codex) review of this plan's first
 draft** — a real, confirmed gap, not a restatement: scanning only
 records with `resolved_into` set misses a record that declares only
@@ -231,55 +365,98 @@ Distinct from the shape-only `unresolved_reference` diagnostic
 `extract_unresolved_references` already produces for
 `implementation[]`/`tests[]`.
 
-**4.3 — Malformed `implementation[]`/`tests[]` entries.** Already
+**5.3 — Malformed `implementation[]`/`tests[]` entries.** Already
 covered by the existing `extract_unresolved_references` (shape-only)
 — this stage adds the **existence** check `impacted()` itself needs
-(§5), which is where "does this path actually exist in the consumer
+(§6), which is where "does this path actually exist in the consumer
 repository at the revision being checked" belongs, per the knowledge-
 API design's own placement (§3f: "produces an `unresolved_reference`
 diagnostic," distinct from an impact finding). No separate function
-needed beyond what §5 already builds.
+needed beyond what §6 already builds, **extended by §5.5's
+normalisation rule below**.
 
-**4.4 — Required source-revision information.** `upstream.compatibility_target`
+**5.4 — Required source-revision information.** `upstream.compatibility_target`
 must be present and non-`"latest"` for any record not `kind:
 unexplained_mismatch` (mirrors the native schema's own documented
 convention, `dev-docs/compat-register/schema.md` — mechanised here for
-the first time, same honesty requirement the knowledge-API design
-already applies to a different field, §6: "Axiom would be the first
-mechanical enforcement of it, not a reuse of an existing gate").
+the first time). **Confirmed as a clean baseline this round**: every
+one of the 49 live register entries already sets
+`compatibility_target: "1.52.4"` — a single, consistent value, never
+`"latest"` — direct inventory, §1.4 below, not assumed.
 
-**Concrete seeded-fault fixtures** (Axiom Dev's own synthetic
-fixtures first, via `tests/axiom_knowledge_support.py`, no live
-Ledgerkit checkout required for this PR — same pattern as Stage 2.2's
-PR 2a):
+**5.5 — Reference-format compatibility with Ledgerkit's real register
+(Finding B).** A full, direct inventory of all 49 live register files
+(excluding `examples/`), not a sample of the four files the
+authorising prompt named:
 
-- `write_duplicate_claim(repo, "LK-COMPAT-X-001")` twice, writing two
-  distinct files both declaring that id → `check_duplicate_ids` returns
-  exactly one diagnostic naming both paths; `find("LK-COMPAT-X-001")`
-  (or a broad substring query matching it) does not silently omit it.
-- `write_claim(..., resolved_into="LK-COMPAT-X-002")` where
-  `LK-COMPAT-X-002` is never written → `check_dangling_relationships`
-  flags it as dangling (forward direction, target does not exist).
-- `write_claim("LK-COMPAT-X-003", resolved_into="LK-COMPAT-X-004")`
-  plus `write_claim("LK-COMPAT-X-004")` **without** setting its
-  `resolves` field back → flagged as non-reciprocal (forward
-  direction, target exists, reciprocal missing).
-- **Reverse-direction, missing target** (new, closing the P2 finding
-  above): `write_claim("LK-COMPAT-X-005", resolves="LK-COMPAT-X-006")`
-  where `LK-COMPAT-X-006` is never written anywhere → flagged as
-  dangling in the reverse direction — the original single-direction
-  algorithm would have passed this silently.
-- **Reverse-direction, non-reciprocal** (new, same finding):
-  `write_claim("LK-COMPAT-X-007", resolves="LK-COMPAT-X-008")` plus
-  `write_claim("LK-COMPAT-X-008")` **without** setting its own
-  `resolved_into` field back to `LK-COMPAT-X-007` → flagged as
-  non-reciprocal in the reverse direction.
-- A legitimate reciprocal pair (`resolved_into`/`resolves` both set
-  correctly on both records) → **no** diagnostic — the
-  negative-of-the-negative case, confirming the check doesn't flag
-  correct data in either direction.
+| Pattern | Count | Example | Classification |
+|---|---|---|---|
+| `implementation[]` entries with a `:` separator, path exists | 73 | `ledgerkit/loader.py:load_journal (include expansion...)` | **(1) Already supported** — path-before-last-colon resolves; trailing parenthetical commentary after the qualifier doesn't affect file-level matching |
+| `implementation[]` entries with **no** `:` at all | 24 | `ledgerkit/loader.py (glob.glob(recursive=True) used for include glob patterns)` | **(2) Unambiguously resolvable** — every single one's leading token (up to the first whitespace or `(`) is a real, existing file path, confirmed by direct filesystem check against all 24, not sampled |
+| `tests[]` entries with `::`, path exists | 109 | `tests/test_query/test_parser.py::TestDepthSpec` | **(1) Already supported** |
+| `tests[]` entries with **no** `::` | 3 | `tests/test_loader/test_loader.py` (bare); `tests/test_loader/test_loader.py (glob fixture tests...)` (bare + parenthetical) | **(2) Unambiguously resolvable** — same rule, all 3 leading tokens confirmed to exist |
+| `evidence[].ref` naming a Ledgerkit-local path | 2 | `ledgerkit/query/regex.py:_has_empty_alternation_branch, ...` | **(1) Already supported** by the colon rule once correctly identified as Ledgerkit-local (§5.5.1) |
+| `evidence[].ref` external/narrative (URLs, hledger-lib Haskell source citations spanning multiple files/line ranges, manual-page section references) | 103 | `https://hledger.org/1.52/hledger.html#...`; `hledger-lib/Hledger/Data/AccountName.hs:165-167 (...)` | **(4) External/narrative, correctly out of scope** for local Git-path validation — already exempted by design §3f ("an evidence item describing hledger's own source... is not checked for local existence at all") |
+| `upstream.compatibility_target` values | 49/49 = `"1.52.4"` | — | **(1) Already supported**, confirmed as a clean, uniform baseline |
+| Entries with empty `implementation[]`/`tests[]` | only `kind: unsupported`/`unexplained_mismatch` | `LK-UNSUP-AUTOPOSTING-001` | **(5) Legitimately absent**, matches `schema.md`'s own documented exception exactly |
+| Ambiguous or genuinely malformed | **0 found** | — | **(3) None observed in the live register** — not asserted as impossible, but this round's full inventory found no case requiring a fallback beyond (2)'s rule |
 
-## 5. Knowledge API — `related()`/`impacted()`
+**5.5.1 — The normalisation rule, deterministic and bounded.** For an
+`implementation[]`/`tests[]` entry that does not contain the expected
+separator (category 2 above): take the substring up to the first
+whitespace or `(` character; if that substring, resolved against the
+**consumer-repository revision** (§6's own existing rule, unchanged),
+names a file that actually exists, treat it as a bare-path reference
+(qualifier absent, matching at file level only — identical to any
+`path:qualifier` reference minus the qualifier, since matching is
+already file-level-only by design). **If the leading token does not
+resolve to an existing file, the entry falls through to today's
+existing `unresolved_reference` diagnostic unchanged** — this rule
+only ever *adds* a resolution path that is independently verifiable
+against the real filesystem; it never guesses or silently produces an
+incorrect mapping, per the authorising prompt's own instruction. The
+same leading-token rule determines whether an `evidence[].ref` is
+"Ledgerkit-local" at all (§3f's own unresolved "how" — this round
+resolves it): a leading token starting with `ledgerkit/` or `tests/`
+is checked for existence the same way; anything else (a bare URL, a
+Haskell source citation, a manual-page anchor) is treated as external/
+narrative and not checked at all, exactly `3f`'s existing exemption,
+now with a concrete determination rule instead of an implicit one.
+
+**No record corrections to Ledgerkit's real register are required by
+this finding** — every live entry already resolves under the rule
+above; the normalisation closes a gap in Axiom's own parsing, not a
+defect in Ledgerkit's data. Had any entry been genuinely ambiguous or
+malformed, this plan would specify it as bounded, independently
+reviewed Ledgerkit integration work, per the authorising prompt's own
+instruction — not needed here, confirmed by the inventory, not assumed.
+
+**5.5.2 — New synthetic fixtures, shaped exactly like the real
+patterns found, not invented shapes:**
+
+- A bare-path-plus-parenthetical `implementation[]` entry (mirroring
+  `LK-DIV-INCLUDE-002`'s actual shape exactly) whose leading token is a
+  real file in the synthetic fixture repo → resolves at file level, no
+  `unresolved_reference` diagnostic, and participates in `impacted()`
+  matching the same as a colon-separated reference would.
+- The same shape, but whose leading token does **not** exist in the
+  fixture repo → falls through to `unresolved_reference`, unchanged
+  from today's behaviour — the explicit negative case proving the
+  rule doesn't guess.
+- A bare-path `tests[]` entry with no parenthetical at all (mirroring
+  `tests/test_loader/test_loader.py`'s exact shape) → same resolution,
+  confirming the rule isn't specific to the parenthetical-commentary
+  case.
+- An `evidence[].ref` whose leading token is `ledgerkit/<real path>`
+  → checked for existence like a local reference; one whose leading
+  token is a bare URL → not checked at all, confirming the
+  determination rule from §5.5.1 in both directions.
+
+**5.6 — Historical ID reuse (deferred, see §3).** No function added
+this round; recorded in the traceability matrix (§3) as an explicit,
+owner-approval-pending deferral, not silently dropped.
+
+## 6. Knowledge API — `related()`/`impacted()`
 
 Built exactly against `planning/phase-02-knowledge-api-design.md`
 §3f/§4, which already fully specifies both functions' input/output
@@ -301,7 +478,7 @@ only explicit `related`/`resolved_into`/`resolves` links on the
 record itself (design §4) — implemented as a thin wrapper reading
 those three fields off the native record already loaded by `get_native`,
 returning each linked id's own `get()`-shaped result, with `dangling:
-true` on any entry §4.2's integrity check would also flag. Raises
+true` on any entry §5.2's integrity check would also flag. Raises
 `NotFoundError` if `claim_id` itself doesn't exist (matching `get`'s
 own existing error).
 
@@ -312,14 +489,15 @@ record's `implementation[]`/`tests[]`/`evidence[].ref` against the
 **consumer-repository revision** (never `compatibility_target` — the
 exact confusion design §3f's own revision history already corrected,
 restated here as a requirement this implementation must get right the
-first time, not rediscover). Input validation raises
+first time, not rediscover), **extended by §5.5's normalisation rule
+for bare-path references**. Input validation raises
 `InvalidChangeSpecError` for a record missing `base`/`head`, or
 `change_type: renamed` missing `old_path` — structural defects in the
 caller's request, never silently treated as "no impact."
 
 **Required negative/regression fixtures**, by name, reproduced from
 design §6 (not re-specified, only listed so this plan's acceptance
-criteria, §7 below, can cite them directly):
+criteria, §9 below, can cite them directly):
 
 1. Modified referenced implementation file → flagged, citing the
    `implementation[]` entry.
@@ -343,164 +521,440 @@ criteria, §7 below, can cite them directly):
 11. `InvalidChangeSpec` for a structurally malformed change record.
 12. `impacted([])` → `[]`, not an error.
 
-## 6. CI integration
+## 7. Source-drift enforcement contract (Finding A)
 
-**New job** `register-integrity-tests` in
-`.github/workflows/deterministic-checks.yml`, running
-`.github/scripts/ci_integrity_gate.py` against Axiom Dev's own
-synthetic fixtures (§4's seeded faults) — added to `ci-required`'s
-`needs:` list, **and** to `REQUIRED_JOBS` in
-`.github/scripts/ci_required_gate.py`, which a dedicated existing test
-(`.github/scripts/tests/test_ci_required_gate.py`) already asserts
-stays in sync with the workflow YAML's `needs:` — this stage's own new
-job is exercised by that existing regression test automatically, not
-by a new one.
+**New this round.** The requirements plan and the knowledge-API
+design both specify `impacted()`'s own return shape in full, but
+neither previously specified how an unresolved impact finding
+*becomes a CI failure* — confirmed by re-reading both; this is a
+genuine gap, not a restatement.
 
-**Failure behaviour:** any seeded fault (§4's four fixtures) **fails**
-the job; the legitimate-reciprocal-pair fixture (§4's fourth case)
-**passes** it — both directions required, matching
-`.github/scripts/test_ci_required_gate.py`'s own existing discipline
-of testing both "fails when it should" and "doesn't fail when it
-shouldn't."
+**7.1 — Establishing `base`/`head`.** The consumer-validation CLI
+(§8.2) reads them from the invoking CI context, never recomputes them
+independently:
 
-**Verification against the exact candidate revision:** the gate reads
-the register at the checked-out commit, the same way every other job
-in this workflow already does (no new revision-pinning mechanism
-needed — this is ordinary CI, not the protected-oracle problem §2's
-header explicitly distinguishes this stage from).
+- `pull_request`-triggered run: `base` = the PR's base-branch SHA at
+  the time of the run (GitHub Actions' own `github.event.pull_request.base.sha`);
+  `head` = `github.event.pull_request.head.sha`.
+- `push`-triggered run (direct push to `main`): `base` =
+  `github.event.before`; `head` = `github.sha`.
+- **Both revisions must actually resolve in the checked-out
+  repository** (`git rev-parse --verify <sha>` succeeds) before any
+  change record is built. **This directly answers the authorising
+  prompt's Finding A "missing or invalid comparison revisions"
+  requirement**: if either does not
+  resolve — most commonly because `actions/checkout@v4`'s default
+  `fetch-depth: 1` (confirmed Ledgerkit's current default, §1) did not
+  fetch the base commit — the CLI **fails closed** (non-zero exit,
+  §8.2), never silently proceeds as if `changes == []`. The CI
+  workflow must therefore set `fetch-depth: 0` on its checkout step
+  (the simplest adequate fix for Ledgerkit's current repository size;
+  revisit if repository size later makes a full-history fetch costly
+  — an explicit, named limitation, not a silent assumption).
 
-**Mechanically enforced vs. procedural, stated explicitly per
-`AGENTS.md` §14's existing distinction**: once added to `ci-required`'s
-aggregate and `REQUIRED_JOBS`, this new check is gated by the
-**already-confirmed-active** ruleset (`27827763`,
-`docs/ci-enforcement-setup.md`) the same way the four existing jobs
-already are — no separate branch-protection configuration step is
-needed for *this* stage, because `ci-required` itself is already the
-mechanically required check and this is one more job feeding it.
-**Still not oracle independence** (§2's own header) — this gate's
-workflow file lives in this same repository, same as every other job
-today; that is the correct, proportionate level for Axiom Dev's own
-mechanical-integrity checks, which have no untrusted-candidate threat
-model, per `planning/phase-02-stage-2.4a-protected-oracle-design.md`
-§11's own non-goal statement.
+**7.2 — Building change records.** `git diff --name-status <base>
+<head>` (exactly what design §4 already specifies `impacted()`'s
+caller should use), parsed into the `base`/`head`/`path`/`change_type`/
+`old_path` shape design §4 defines — no new format. **Upstream
+compatibility-target changes** are detected separately, by diffing the
+specific `upstream.compatibility_target` field's value across `base`
+and `head` for every register file that changed between them (a
+targeted YAML-field diff, not a generic text diff, since a
+`compatibility_target` bump is often one line inside an otherwise-
+unrelated edit) — represented as the `upstream:<project>` pseudo-path
+change record design §3f already specifies.
 
-## 7. Acceptance criteria
+**7.3 — Disposition and waiver binding.** A new Axiom-owned sidecar
+file per claim, `knowledge/impact-dispositions/<claim-id>.yaml`,
+mirroring the already-reviewed `knowledge/scope-manifests/<claim-id>.yaml`
+precedent exactly (never a change to Ledgerkit's native schema):
+
+```yaml
+claim_id: <the claim this disposition covers>
+disposition: acknowledged | waived
+acknowledged_through_revision: <the exact consumer-repository commit
+  SHA this disposition was made against — binds it to one specific
+  impacted() finding, not "any future change">
+acknowledged_upstream_target: <required only when the disposition
+  covers an upstream.compatibility_target change, not a Ledgerkit
+  commit — the new compatibility_target value this disposition
+  covers>
+reviewed_by: <agent/person — never the same identity that produced
+  the triggering change, same discipline as every other
+  reviewed_by/verified_by field in this project>
+reviewed_date: <YYYY-MM-DD>
+waiver_scope: <required only when disposition: waived — exact, narrow
+  description of what is waived and why; never a blanket waiver>
+```
+
+**Binding rule, stated precisely**: a disposition satisfies a specific
+`impacted()` finding for claim `X` **only if** `claim_id` matches
+**and** either `acknowledged_through_revision` equals the exact `head`
+of the change record being evaluated, or (for an upstream-bump
+finding) `acknowledged_upstream_target` equals the exact new
+`compatibility_target` value. **This is what makes a stale
+acknowledgement unable to silently satisfy a later change**: the
+binding key is the specific `(claim_id, head)` or `(claim_id,
+upstream_target)` pair, not "any disposition ever filed for this
+claim" — a commit after the acknowledged one that again touches the
+same claim's dependencies produces a new `impacted()` finding with a
+different `head`, which the old disposition's recorded revision no
+longer matches, so it is treated as unacknowledged again, automatically,
+with no separate staleness-detection logic required. A waiver follows
+the same binding rule; its `waiver_scope` is reviewed through an
+ordinary PR touching `knowledge/impact-dispositions/`, per `AGENTS.md`
+§9's existing review discipline — no new human-approval-boundary
+category is introduced beyond what `AGENTS.md` §11 already lists, since a waiver
+here is a knowledge-affecting commit like any other, not a governance
+or phase-completion action.
+
+**7.4 — Acceptance tests, exactly the table the authorising prompt
+specifies:**
+
+| Condition | Required outcome | Mechanism |
+|---|---|---|
+| Unrelated source change | Pass | No `impacted()` finding for any claim → nothing to disposition |
+| Relevant source change without required disposition | Fail | `impacted()` finds the claim; no matching disposition sidecar exists for the current `head` |
+| Relevant source change with valid reviewed disposition | Pass | Disposition's `acknowledged_through_revision` matches current `head` exactly |
+| Relevant source change with stale disposition | Fail | Disposition exists but names an earlier `head` than the current one — §7.3's binding rule |
+| Upstream revision bump without required re-review | Fail | `upstream:<project>` finding (design §4's two-case rule); no disposition's `acknowledged_upstream_target` matches the new value |
+| Explicitly authorised, applicable waiver | Pass with visible waiver | Disposition's `disposition: waived` field present and matching; the CLI's output names the waiver explicitly, never silently treats it as an ordinary pass |
+| Malformed disposition or invalid comparison input | Fail | A disposition sidecar that fails its own schema check (missing `reviewed_by`, mismatched `claim_id`), or §7.1's revision-resolution failure — both fail closed, never silently treated as "no impact" |
+
+**This never promotes a claim's own `derived.status`, determines
+semantic truth, or rewrites the native register** — the disposition
+file is Axiom-owned metadata about *whether the impact was reviewed*,
+never a judgement about whether the underlying claim is still true;
+that judgement, if any, is a separate, ordinary commit to the native
+register itself, reviewed like any other change (`AGENTS.md` §9),
+exactly preserving the mechanical/semantic distinction every prior
+Phase 2 stage has maintained.
+
+## 8. CI integration and enforcement levels (Finding D)
+
+**8.1 — Five levels, not one, named explicitly so none is mistaken for
+another:**
+
+1. **Synthetic contract tests** — Axiom Dev's own fixtures (§5.5.2,
+   §6, §7) accepting valid shapes and rejecting invalid ones.
+   **Already sufficiently covered by the existing `python-unit-tests`
+   job** (`PYTHONPATH=src python3 -m unittest discover -s tests`),
+   which already picks up every new test file this plan adds under
+   `tests/` with no workflow change at all — checked explicitly this
+   round, per the authorising prompt's own instruction to "review
+   whether the existing workflow already provides sufficient synthetic
+   test execution before introducing another CI job." **It does.** The
+   prior draft's proposed new `.github/scripts/ci_integrity_gate.py`
+   and a new `register-integrity-tests` job were unnecessary — removed
+   (§2) — a real simplification this round's independent review
+   process should specifically confirm, not just accept on this
+   document's own say-so.
+2. **Consumer validation** — executing the actual gate against
+   Ledgerkit's real register. **Genuinely new**, PR B's own
+   deliverable: the `check-drift` CLI subcommand (§8.2) exercised
+   directly, once, against real data — this is where a dedicated new
+   job is actually warranted, because nothing in Axiom Dev's own
+   `tests/` tree ever touches a live Ledgerkit checkout.
+3. **Pipeline enforcement** — a seeded real-shaped fault on a
+   disposable Ledgerkit branch (never real `main`) causing Ledgerkit's
+   own CI to fail — the concrete demonstration that level 2's check is
+   actually wired into a job that can fail the pipeline, not merely
+   runnable by hand.
+4. **Merge enforcement** — independently established via GitHub
+   repository settings, confirmed this round (§1) to **not currently
+   exist** for Ledgerkit (no ruleset, no classic branch protection).
+   **This plan does not configure it** — out of this round's
+   authorisation — but names the exact required action: an owner-
+   configured ruleset or branch-protection rule on Ledgerkit's `main`
+   requiring the new job's check name, the same pattern Axiom Dev's
+   own `27827763` ruleset already demonstrates. Until configured,
+   level 3's enforcement is real (the job fails) but **procedural**,
+   not mechanical, at the merge boundary — stated honestly, per
+   `AGENTS.md` §14's existing distinction, not glossed over.
+5. **Protected-oracle enforcement** — preventing an implementing agent
+   from unilaterally changing its own acceptance authority. **Stage
+   2.4a's scope, explicitly not this stage's** (§2's own header,
+   restated here because Finding D asks the distinction to be drawn
+   at exactly this point in the document).
+
+**8.2 — The consumer-validation interface.** A new `check-drift`
+subcommand on the existing `axiom-knowledge` CLI (`cli.py`, §1's
+existing argparse-subparser structure, same pattern as `get`/`find`):
+
+```
+axiom-knowledge check-drift --base <sha> --head <sha> [--repo-root <path>]
+```
+
+Internally: resolves `base`/`head` per §7.1 (failing closed if either
+doesn't resolve), builds change records per §7.2, calls
+`integrity.check_duplicate_ids`/`check_dangling_relationships` against
+the register at `head`, calls `api.impacted()` with the built change
+records, cross-references every finding against
+`knowledge/impact-dispositions/` per §7.3's binding rule, and prints a
+single JSON report (matching `_print_json`'s existing convention) naming
+every mechanical-integrity violation and every unresolved/stale/waived
+impact finding by claim ID and reason.
+
+**Exit codes, a new, explicit convention for this subcommand
+specifically** (distinct from `get`/`find`'s existing 0/1/2, since
+this subcommand's whole purpose is to distinguish "ran successfully
+and found a real violation" from "could not run at all" for CI
+diagnostics):
+
+- `0` — ran successfully, no mechanical-integrity violation, no
+  unresolved/stale impact finding. CI passes.
+- `1` — ran successfully, found at least one mechanical-integrity
+  violation or unresolved/stale/malformed-disposition impact finding
+  (§7.4's "Fail" rows). CI fails. The JSON report on stdout names
+  exactly what was found; nothing here implies a semantic verdict
+  (§7.4's closing paragraph).
+- `2` — could not run to completion at all (an unresolvable `base`/
+  `head`, a malformed invocation, a crash reading the register). CI
+  fails identically to exit `1` from the pipeline's point of view, but
+  a human reading the log can distinguish "a real violation was found"
+  from "the tool itself failed" — the same diagnostic-clarity goal
+  Finding D's "actionable diagnostic output" asks for.
+
+**8.3 — Ledgerkit's own CI wiring (PR B).** One new job in
+`.github/workflows/tests.yml` (not a change to the existing 5-leg test
+matrix, which stays untouched per §2's compatibility requirement for
+Ledgerkit's own existing contract):
+
+```yaml
+register-drift:
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0   # SS7.1 -- base/head must both resolve
+    - name: Check register integrity and drift
+      run: |
+        "$(git rev-parse --show-toplevel)/dev-docs/tools/axiom_knowledge/axiom-knowledge" \
+          check-drift --base "${{ github.event.pull_request.base.sha || github.event.before }}" \
+                      --head "${{ github.sha }}"
+```
+
+No `pip install` step of its own — the launcher self-bootstraps (§1),
+confirmed directly from the real script, not assumed. No change to
+Ledgerkit's Python-version matrix (this job runs once, on
+`ubuntu-latest`, independent of which Ledgerkit Python version is
+under test — the register-integrity check is about the **register**,
+not about Ledgerkit's own runtime compatibility across Python
+versions). A relevant usage note is added to
+`dev-docs/compat-register/README.md` (already the existing discovery
+document for this register, per `knowledge/README.md`'s own
+`register:` pointer) explaining `check-drift` and the disposition
+sidecar convention — not a new standalone usage document, per the
+instruction to keep supplementary documents to a minimum.
+
+**8.4 — Negative-fixture discipline, restated for this specific
+integration.** Demonstrated on a disposable Ledgerkit branch (a real
+duplicate id or dangling reference added to a throwaway copy of a real
+register file, and/or a real register change with no disposition
+filed), observing the new job fail, then removing the fixture before
+merge — never introduced on Ledgerkit's real `main`, the same
+discipline `docs/ci-enforcement-setup.md` already requires for Axiom
+Dev's own `ci-required` gate.
+
+## 9. Acceptance criteria
 
 Each states the requirement, starting fixture, independently
 established expected outcome, verification method, required evidence,
 and failure condition — per the authorising prompt's own format.
-**AC1–AC16, AC19–AC20 are behavioural** (a specific code output,
-independently runnable and falsifiable without interpretation);
-**AC17–AC18, AC21 are process criteria** (that a review/acceptance-test/
-integration activity actually happened, and was disclosed honestly) —
-a materially different kind of check, noted explicitly per independent
-review of this plan's first draft, which found the distinction worth
-naming rather than leaving both kinds in one undifferentiated table.
-AC19–AC21 were added after that same review round and native Codex
-review found two further, independent, genuine gaps — see §4.2 and §8
-for what each actually closes.
+**AC1–AC16, AC19–AC20, AC29–AC31 are behavioural** (a specific code
+output, independently runnable and falsifiable without
+interpretation); **AC17–AC18, AC21, AC32–AC33 are process criteria**
+(that a review/acceptance-test/integration/documentation activity
+actually happened, and was disclosed honestly) — a materially
+different kind of check, named explicitly rather than left in one
+undifferentiated table. AC22–AC28 are Finding A's drift-enforcement
+contract tests, each independently falsifiable against a concrete
+disposition/waiver fixture.
 
 | # | Requirement | Starting fixture | Expected outcome | Verification method | Evidence | Failure condition |
 |---|---|---|---|---|---|---|
-| AC1 | Duplicate ID fails closed, register-wide | Two files declaring the same id (§4, fixture 1) | `check_duplicate_ids` returns one diagnostic naming both paths; `find()` does not silently omit the id | Unit test + CI job run | Test output, CI log for the new job | Diagnostic missing, or `find()` still silently drops the id |
-| AC2 | Dangling `resolved_into` detected, forward direction | `resolved_into` naming a nonexistent id (§4, fixture 2) | Flagged as dangling (target absent) | Unit test | Test output | Not flagged, or flagged as the wrong diagnostic kind |
-| AC3 | Non-reciprocal `resolved_into`/`resolves` detected, forward direction | Target exists but doesn't reciprocate (§4, fixture 3) | Flagged as non-reciprocal | Unit test | Test output | Not flagged |
+| AC1 | Duplicate ID fails closed, register-wide | Two files declaring the same id (§5, fixture 1) | `check_duplicate_ids` returns one diagnostic naming both paths; `find()` does not silently omit the id | Unit test | Test output | Diagnostic missing, or `find()` still silently drops the id |
+| AC2 | Dangling `resolved_into` detected, forward direction | `resolved_into` naming a nonexistent id (§5, fixture 2) | Flagged as dangling (target absent) | Unit test | Test output | Not flagged, or flagged as the wrong diagnostic kind |
+| AC3 | Non-reciprocal `resolved_into`/`resolves` detected, forward direction | Target exists but doesn't reciprocate (§5, fixture 3) | Flagged as non-reciprocal | Unit test | Test output | Not flagged |
 | AC4 | Legitimate reciprocal pair not flagged | Correct `resolved_into`/`resolves` pair on both records | No diagnostic | Unit test | Test output | False positive on correct data |
-| AC5 | `axiom-dev#9` fixed | Missing reviewer metadata + scope conflict (§3) | `derived.status: CONTESTED`, reason naming the conflict | Unit test | Test output | Still returns `UNCERTAIN`, or returns `CONTESTED` for the wrong reason |
+| AC5 | `axiom-dev#9` fixed | Missing reviewer metadata + scope conflict (§4) | `derived.status: CONTESTED`, reason naming the conflict | Unit test | Test output | Still returns `UNCERTAIN`, or returns `CONTESTED` for the wrong reason |
 | AC6 | Fix is additive, not a blanket inversion | Missing reviewer metadata, no scope manifest | `derived.status: UNCERTAIN`, unchanged | Unit test | Test output | Behaviour changed from pre-fix |
 | AC7 | No regression in existing `translate()` behaviour | Full existing 32-test native-adapter suite | Every existing assertion unchanged | Differential test run, before/after | Before/after test output diff | Any existing test's expected result changes |
 | AC8 | `related()` follows only explicit links | A record with `related`/`resolved_into`/`resolves` set | Returns exactly those linked claims' `get()`-shaped results, `dangling: true` where applicable | Unit test | Test output | Transitive/inferred links appear, or a dangling link has no marker |
 | AC9 | `related()` on a nonexistent id | `claim_id` absent from register | `NotFoundError` | Unit test | Test output | Silent empty result or wrong exception |
-| AC10 | `impacted()` modified/deleted/renamed/added cases | Design §6's 12 named fixtures (§5 above) | Exactly the named flag/no-flag outcome per fixture | Unit test per fixture | Test output per fixture | Any fixture's outcome diverges from design §4/§6 |
-| AC11 | `impacted()` upstream two-case rule, both directions | Design §6 fixtures 6–8 (§5 above) | Not-yet-bumped flagged; just-bumped-stale-manifest flagged; already-current not flagged | Unit test per case | Test output per case | Either flagged case silently unflagged, or the unflagged boundary case wrongly flagged |
+| AC10 | `impacted()` modified/deleted/renamed/added cases | Design §6's 12 named fixtures (§6 above) | Exactly the named flag/no-flag outcome per fixture | Unit test per fixture | Test output per fixture | Any fixture's outcome diverges from design §4/§6 |
+| AC11 | `impacted()` upstream two-case rule, both directions | Design §6 fixtures 6–8 (§6 above) | Not-yet-bumped flagged; just-bumped-stale-manifest flagged; already-current not flagged | Unit test per case | Test output per case | Either flagged case silently unflagged, or the unflagged boundary case wrongly flagged |
 | AC12 | `InvalidChangeSpec` for malformed input | Change record missing `base`/`head`, or `renamed` missing `old_path` | `InvalidChangeSpecError` raised | Unit test | Test output | Silently accepted or wrong exception |
 | AC13 | `impacted([])` is not an error | Empty change list | `[]` | Unit test | Test output | Exception raised |
 | AC14 | No automatic semantic verdict anywhere | Full `impacted()`/`related()` output across all fixtures above | No field asserts correctness/incorrectness, only possible-impact/relationship facts | Code inspection + test-output review | Independent reviewer's direct inspection of returned dict shapes | Any output field implies a correctness judgement |
-| AC15 | CI gate fails on seeded faults, passes on correct data | AC1–AC4's fixtures, run through `ci_integrity_gate.py` | Fails on AC1–AC3's fixtures; passes on AC4's | CI job execution, both directions | CI job log | Gate passes a seeded fault, or fails correct data |
-| AC16 | `ci-required` aggregate stays in sync | New job added to workflow `needs:` and `REQUIRED_JOBS` | Existing sync test passes | `test_ci_required_gate.py` | CI log | Existing sync test fails, or was not re-run |
+| AC15 | Synthetic contract tests run automatically, no new CI job needed | Every new test file under `tests/` (§8.1 point 1) | Existing `python-unit-tests` job picks them up with zero workflow changes | CI job run | CI log | A new test file is not executed, or a new job was added unnecessarily |
+| AC16 | `ci-required` aggregate unaffected | No new Axiom-Dev-side job added (§2, §8.1) | `REQUIRED_JOBS`/workflow `needs:` sync test still passes with no changes | `test_ci_required_gate.py` | CI log | That test fails, or a new job was in fact added, contradicting §8.1's own finding |
 | AC17 | Independent review, isolation disclosed honestly | This plan + implementation PR | Fresh-context (or stronger) review performed, isolation level named, not overstated | Independent review dispatch | Review report naming its own isolation level | Review skipped, or isolation overstated |
 | AC18 | Fresh-context acceptance test, same discipline as Stage 2.2 | The merged implementation | A fresh-context pass retrieves `related`/`impacted` results and independently confirms them against the real records | Fresh-context dispatch + independent verifier | Dispatch transcript/report | Isolation claimed stronger than achieved |
-| AC19 | Dangling `resolves`, reverse direction, missing target — **added after independent (Codex) review** | `resolves` naming a nonexistent id, no corresponding `resolved_into` anywhere (§4, new fixture 5) | Flagged as dangling (reverse direction) | Unit test | Test output | Not flagged — this is exactly the shape the original single-direction algorithm would have passed silently |
-| AC20 | Non-reciprocal `resolves`, reverse direction — **added after independent (Codex) review** | Target exists but its own `resolved_into` doesn't point back (§4, new fixture 6) | Flagged as non-reciprocal (reverse direction) | Unit test | Test output | Not flagged |
-| AC21 | Consumer-side CI enforcement actually wired into Ledgerkit — **added after independent (Codex) review** | PR 2b-equivalent's real Ledgerkit integration (§8) | Ledgerkit's own CI runs the integrity/drift gate against its real register, not only a library re-verification; a seeded real-shaped fault fails it | PR 2b's own CI run against a disposable seeded-fault branch (never on Ledgerkit's real `main`) | CI log from the disposable branch, reverted before merge | Ledgerkit's CI remains unchanged by this stage, or the seeded fault is demonstrated only in Axiom Dev's own fixtures |
+| AC19 | Dangling `resolves`, reverse direction, missing target | `resolves` naming a nonexistent id, no corresponding `resolved_into` anywhere (§5, fixture 5) | Flagged as dangling (reverse direction) | Unit test | Test output | Not flagged — this is exactly the shape the original single-direction algorithm would have passed silently |
+| AC20 | Non-reciprocal `resolves`, reverse direction | Target exists but its own `resolved_into` doesn't point back (§5, fixture 6) | Flagged as non-reciprocal (reverse direction) | Unit test | Test output | Not flagged |
+| AC21 | Consumer-side CI enforcement actually wired into Ledgerkit | PR B's real Ledgerkit integration (§8.3) | Ledgerkit's own CI runs `check-drift` against its real register in a dedicated job; a seeded real-shaped fault fails it | PR B's own CI run against a disposable seeded-fault branch (never on Ledgerkit's real `main`) | CI log from the disposable branch, reverted before merge | Ledgerkit's CI remains unchanged by this stage, or the seeded fault is demonstrated only in Axiom Dev's own fixtures |
+| AC22 | Unrelated source change passes | A change touching no claim's dependencies | `check-drift` exits 0 | Integration test (synthetic) + PR B real-data run | Test/CI output | Flagged despite no dependency touched |
+| AC23 | Relevant change without disposition fails | A change touching a claim's `implementation[]`, no sidecar filed | `check-drift` exits 1, names the claim | Integration test | Test output | Exits 0, or fails without naming the claim |
+| AC24 | Relevant change with valid disposition passes | Same as AC23, plus a disposition sidecar whose `acknowledged_through_revision` matches `head` exactly | `check-drift` exits 0 | Integration test | Test output | Still exits 1 despite a matching disposition |
+| AC25 | Stale disposition fails | Same as AC24, but a further commit changes `head` again without a new disposition | `check-drift` exits 1 — the old disposition's recorded revision no longer matches | Integration test | Test output | Exits 0 on a stale, non-matching disposition — exactly what §7.3's binding rule exists to prevent |
+| AC26 | Upstream bump without re-review fails | `compatibility_target` changed between `base`/`head`, no disposition names the new value | `check-drift` exits 1 | Integration test | Test output | Exits 0 |
+| AC27 | Explicit waiver passes, visibly | A disposition with `disposition: waived` and a matching binding key | `check-drift` exits 0, JSON report names the waiver explicitly | Integration test | Test output (inspect the JSON report content, not only the exit code) | Exits 1 despite a valid waiver, or exits 0 with no visible waiver marker (silently indistinguishable from an ordinary pass) |
+| AC28 | Malformed disposition or invalid revision fails closed | A disposition missing `reviewed_by`; separately, a `base`/`head` that does not resolve in the checkout | `check-drift` exits 1 (malformed disposition) or 2 (unresolvable revision) — never 0 | Integration test, both sub-cases | Test output | Either sub-case exits 0, silently treating it as "no impact" |
+| AC29 | Bare-path-plus-parenthetical reference resolves | Fixture mirroring `LK-DIV-INCLUDE-002`'s real shape, leading token exists (§5.5.2) | Resolves at file level, no `unresolved_reference` diagnostic, participates in `impacted()` matching | Unit test | Test output | Still flagged as unresolved, or does not participate in matching |
+| AC30 | Same shape, nonexistent leading token, falls through safely | Same shape, leading token does not exist in the fixture repo | `unresolved_reference` diagnostic, unchanged from pre-normalisation behaviour | Unit test | Test output | Silently resolved to the wrong path, or crashes |
+| AC31 | Evidence-ref Ledgerkit-local determination, both directions | One `ledgerkit/`-prefixed evidence ref, one bare-URL evidence ref | The first is existence-checked; the second is not checked at all | Unit test | Test output | Either direction misclassified |
+| AC32 | `check-drift` interface and exit codes match §8.2 exactly | A representative run of each exit-code case (0/1/2) | Exit codes match §8.2's table; JSON report present on stdout for 0/1, a clear error on stderr for 2 | Direct CLI invocation, all three cases | Command output/exit code, captured | Any case's exit code or output shape diverges from §8.2 |
+| AC33 | Documentation consistency (Finding E) reconciled | `phase-02-template.md`'s "Planned" status line and stale minimum-reading-path pointer, plus `planning/ROADMAP.md`'s separate stale Phase 2 section heading (§10 below) | All three corrected; remaining "Phase 2 ... Planned" mentions confirmed to be dated historical records, correctly left unchanged | Direct grep/read across active planning docs | Diff of the corrective commit | A stale status reference in an *active* (non-historical) document found after this round and left uncorrected |
 
-## 8. Delivery sequence
+## 10. Documentation consistency (Finding E)
+
+Corrected in this same revision, in `planning/phase-02-template.md`
+directly (not a new document, per the instruction to keep supplementary
+material to a minimum):
+
+- Its own status line ("Phase 2 is Planned") — stale since Stages 2.1
+  and 2.2 both completed; corrected to "In progress."
+- Its minimum-reading-path step 3, which still named
+  `phase-02-stage-2.2-plan.md` as "currently" the stage being executed
+  and only credited Stage 2.1 as completed/archived — corrected to
+  name this document and its predecessor as the current stage, and to
+  credit both Stage 2.1 **and** Stage 2.2 as completed/archived.
+- **`planning/ROADMAP.md`'s own Phase 2 section *heading*** — "## Phase
+  2 — Practical value, then template extraction (Planned)" — missed
+  by the prior round's reconciliation, which corrected the Phase
+  overview *table's* status cell and a later "none of Stage 2.1's
+  BUILD work has started" sentence, but not this separate heading. A
+  direct grep for the literal string, performed specifically because
+  the authorising prompt names this exact heading as a known
+  discrepancy, found it still stale; corrected to "(In progress)" in
+  this same commit — found by actually checking for it, not by
+  assuming the prior round's broader pass had already caught every
+  instance.
+
+No other active planning document was found, this round, still
+describing Phase 2 as "Planned" or pointing to Stage 2.2 as the
+current stage — `planning/phase-02-roadmap-refinement.md` and
+`planning/phase-02-planning-review.md` both still contain a "Phase 2
+... Planned" sentence, but both are dated historical records of the
+project's state *at the time each was written* (2026-11-22 and
+earlier); per `phase-02-template.md`'s own explicit convention
+("never edited to read as if its own history were different"),
+these are correctly left unchanged, not further stale references.
+`planning/CONTEXT.md` and `README.md` were already corrected in the
+prior round (`planning/prompts/009-...md`'s own PR). This is a
+narrower, targeted correction, not a repeat of that round's broader
+reconciliation.
+
+## 11. Delivery sequence
 
 **Two-PR pattern, confirmed appropriate, continuing Stage 2.2's own
-precedent** (the requirements plan's §5 left this "to be confirmed at
-BUILD-readiness time" — confirmed here):
+precedent:**
 
-1. **PR 2a-equivalent — Axiom Dev library.** §3 (issue #9 fix), §4
-   (integrity functions), §5 (`related`/`impacted`), §6 (CI gate), all
-   against Axiom Dev's own synthetic fixtures only — **no live
-   Ledgerkit checkout required**, exactly Stage 2.2 PR 2a's pattern.
-   Deliverable: a mergeable, independently reviewed Axiom Dev PR with
-   AC1–AC16 demonstrated on synthetic data.
-2. **PR 2b-equivalent — Ledgerkit consumer verification, AND consumer-
-   side CI enforcement.** **Corrected after independent (Codex) review
-   of this plan's first draft**: the original wording only required
-   *re-verifying the library against real data* — which, as written,
-   could be satisfied without ever installing the integrity/drift
-   check into Ledgerkit's own CI, leaving a real future duplicate ID,
-   dangling reference, or unreconciled source-revision bump in
-   Ledgerkit free to pass Ledgerkit's existing test suite unchanged.
-   This directly contradicted `planning/phase-02-template.md` §2.3's
-   own exit requirement ("Demonstrate CI on the consuming Ledgerkit
-   integration, not only fixtures in Axiom Dev") and the requirements
-   plan's own "no deterministic CI gate exists... on real data" framing
-   (`planning/phase-02-stage-2.3-plan.md` §1.4) — an omission, not a
-   deliberate narrowing this plan was authorised to make. **Fixed**:
-   PR 2b-equivalent must, once PR 2a merges and Axiom Dev's own pinned
-   revision is bumped (mirroring `PINNED-REVISION.md`'s existing
-   convention):
-   - Independently re-verify §4's integrity checks and §5's
+1. **PR A — Axiom Dev library.** §4 (issue #9 fix), §5 (integrity
+   functions, including §5.5's normalisation rule), §6
+   (`related`/`impacted`), §7 (the drift-enforcement contract and
+   disposition binding, as library-level support — `integrity.py`
+   exposes the functions `check-drift` needs, but the CLI subcommand
+   itself is also part of this PR, §8.2), all against Axiom Dev's own
+   synthetic fixtures only — **no live Ledgerkit checkout required**,
+   exactly Stage 2.2 PR 2a's pattern. Deliverable: a mergeable,
+   independently reviewed Axiom Dev PR with AC1–AC20, AC22–AC32
+   demonstrated on synthetic data (AC21's real-data half is PR B's).
+2. **PR B — Ledgerkit consumer verification and CI wiring.** Once PR A
+   merges and Axiom Dev's own pinned revision is bumped (mirroring
+   `PINNED-REVISION.md`'s existing convention):
+   - Independently re-verify §5's integrity checks and §6's
      `related`/`impacted` against Ledgerkit's real compat-register —
      confirming, for instance, that the real register's existing
-     `LK-DIV-INCLUDE-001`/`LK-DIV-INCLUDE-002` and
-     `LK-MISMATCH-*`/resolution pairs (if any carry `resolved_into`)
-     are not flagged as dangling, and that a real historical Ledgerkit
-     commit touching a real claim's `implementation[]` path produces
-     the expected `impacted()` flag (AC17/AC18, unchanged).
-   - **Actually wire the integrity/drift CI gate into Ledgerkit's own
-     CI workflow** — not merely a library-level re-verification run
-     from outside it — demonstrated by a disposable Ledgerkit branch
-     seeding a real-shaped fault (a genuine duplicate id or dangling
-     reference added to a throwaway copy of a real register file) and
-     observing Ledgerkit's own CI fail on it, then removing the
-     fixture before merge, the same negative-fixture discipline
-     `docs/ci-enforcement-setup.md` already requires for Axiom Dev's
-     own `ci-required` gate. **Never introduced on Ledgerkit's real
-     `main`** (AC21).
+     `LK-DIV-INCLUDE-001`/`LK-DIV-INCLUDE-002` entries are not flagged
+     as dangling, and that a real historical Ledgerkit commit touching
+     a real claim's `implementation[]` path produces the expected
+     `impacted()` flag (AC17/AC18, unchanged).
+   - Add the `register-drift` job to `.github/workflows/tests.yml`
+     exactly as §8.3 specifies, with `fetch-depth: 0`.
+   - Demonstrate the negative-fixture discipline (§8.4) on a disposable
+     branch, never real `main` (AC21).
+   - Add the brief usage note to `dev-docs/compat-register/README.md`
+     (§8.3).
+   - **Does not** configure Ledgerkit's GitHub repository settings
+     (§8.1 level 4) — names the exact required owner action instead
+     (§12).
 
 This plan **does not execute either PR** — both require independent
-review and explicit human approval first (§9).
+review and explicit human approval first (§12).
 
-## 9. Approval gates
+## 12. Approval gates and owner decisions
 
-1. This plan, independently reviewed, before PR 2a-equivalent BUILD
-   starts (`AGENTS.md` §2, §11) — not granted by this document's own
+1. This plan, independently reviewed, before PR A BUILD starts
+   (`AGENTS.md` §2, §11) — not granted by this document's own
    existence.
-2. PR 2a-equivalent merging before PR 2b-equivalent begins — same
-   dependency Stage 2.2 used.
-3. Stage 2.3 marked Completed in `planning/ROADMAP.md` only after
+2. PR A merging before PR B begins — same dependency Stage 2.2 used.
+3. **Owner decision required, named explicitly, not assumed**: whether
+   to accept §3's historical-ID-reuse deferral as a bounded, disclosed
+   limitation, or to require base/head comparison to be strengthened
+   before Stage 2.3 can be considered complete.
+4. **Owner decision required, separately**: whether to configure
+   Ledgerkit's GitHub repository settings to make the new
+   `register-drift` check a merge-enforced (level 4) requirement, once
+   PR B exists and the check name is known — not performed by this
+   plan or its eventual PRs.
+5. Stage 2.3 marked Completed in `planning/ROADMAP.md` only after
    independent acceptance-criteria demonstration and explicit owner
    confirmation, per `docs/development-lifecycle.md`'s phase-acceptance
    procedure — the same gate Stage 2.1 and Stage 2.2 both used.
 
-## 10. Review disposition
+## 13. Review disposition
 
-Native Codex review of this plan's first draft (PR #11, commit
-`a73b312`) found two genuine P1/P2 defects, both fixed in this
-revision, not disputed: §4.2's dangling-reference check scanned only
-the `resolved_into` direction, silently passing a `resolves`-only
-record with a missing or non-reciprocating target (fixed: both
-directions now scanned, AC19/AC20 added); and §8's delivery sequence
-could satisfy every original acceptance criterion without ever wiring
-the integrity/drift gate into Ledgerkit's own CI (fixed: PR
-2b-equivalent now requires that wiring, demonstrated on a disposable
-branch, never on real `main`, AC21 added). Neither finding required
-reopening the already-settled `related()`/`impacted()` interface
-design (§5) — both were specific to this plan's own new content.
+**Round 1** (native Codex review, PR #11 commit `a73b312`): two
+genuine findings, both fixed — §5.2's dangling-reference check scanned
+only the `resolved_into` direction (fixed: both directions, AC19/AC20);
+§11's (then §8's) delivery sequence could satisfy every original
+acceptance criterion without wiring the gate into Ledgerkit's own CI
+(fixed: PR B now requires that wiring, AC21).
+
+**This round** (`planning/prompts/010-...md`, independent
+implementation-readiness assessment, 2026-12-13): five findings, all
+addressed —
+
+- **Finding A** (incomplete source-drift enforcement): no prior
+  document specified how `impacted()` becomes a CI failure. Added §7
+  in full: revision establishment, change-record construction,
+  upstream-bump detection, the disposition/waiver sidecar design and
+  its exact binding rule, and the seven-condition acceptance table
+  (AC22–AC28).
+- **Finding B** (real-register compatibility): performed a full,
+  direct inventory of all 49 live entries (not a sample), confirmed
+  100% of non-colon references resolve under a deterministic,
+  filesystem-verified normalisation rule, and that zero entries are
+  genuinely ambiguous or malformed. Added §5.5, with fixtures mirroring
+  the real shapes exactly (AC29–AC31). No Ledgerkit record corrections
+  were needed.
+- **Finding C** (traceability): added §3's requirements-to-acceptance
+  matrix, surfacing one previously-unnamed deferral (historical ID
+  reuse) that now requires an explicit owner decision (§12) rather than
+  being silently absent.
+- **Finding D** (test-level conflation): distinguished the five
+  enforcement levels explicitly (§8.1), and, in doing so, found the
+  prior draft's own `.github/scripts/ci_integrity_gate.py` proposal
+  was unnecessary complexity — Axiom Dev's existing `python-unit-tests`
+  job already covers synthetic contract tests with no workflow change.
+  Removed it (§2); specified the real new job belongs in Ledgerkit's
+  own CI (§8.3) with a concrete, minimal consumer-validation CLI
+  interface (§8.2) and exit-code contract (AC32).
+- **Finding E** (documentation consistency): corrected
+  `phase-02-template.md`'s stale "Planned" status and stale
+  minimum-reading-path pointer, and — found only by directly grepping
+  for the exact heading the authorising prompt named, not assumed
+  already fixed — `planning/ROADMAP.md`'s own separate stale Phase 2
+  section heading, missed by the prior round's reconciliation (§10,
+  AC33).
+
+Neither this round's findings nor round 1's required reopening the
+already-settled `related()`/`impacted()` interface design (§6) itself
+— every correction was specific to this plan's own content, consistent
+with the authorising prompt's instruction not to reopen settled
+architectural decisions without a demonstrated material defect.
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);
