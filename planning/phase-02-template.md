@@ -255,6 +255,34 @@ simpler approaches.
 **Exit evidence:** an independently reproduced end-to-end change,
 drift report, disposition and subsequent fresh-agent knowledge reuse.
 
+### 2.4a — Protected independent oracle standard *(proposed amendment, 2026-12-13, not yet adopted)*
+
+Inserted by the roadmap-refinement amendment
+(`planning/phase-02-roadmap-refinement-protected-oracle.md`), motivated
+by a second candidate template consumer (ShinyLab, a headless
+emulator-automation project) whose executable-simulation verifiability
+exposes a gap this plan's original six stages did not address: Stage
+2.3's integrity checks protect *record* correctness, not *authority* —
+nothing in the original plan prevented an implementing agent from
+unilaterally controlling the contracts/fixtures/results its own work
+is checked against. Establish a reusable, proportionate technical
+trust boundary (protected oracle repository, independently controlled;
+isolated candidate execution; exact revision binding) before 2.5
+extracts the template, so 2.5 can offer it as an **optional** template
+capability rather than retrofitting it later. Full design, alternatives
+considered and GitHub-enforcement evidence:
+`planning/phase-02-stage-2.4a-protected-oracle-design.md`. **Not
+authorised for implementation** — a future focused plan, independently
+reviewed and explicitly approved, is required before BUILD, the same
+gate every other stage in this document used.
+
+**Exit evidence (proposed):** seeded enforcement-acceptance tests
+(unauthorised fixture edit, credential inaccessibility, fabricated or
+stale result, CI-bypass attempt) fail as intended on a minimal
+synthetic consumer; a correct candidate still passes; the oracle
+amendment process demonstrably allows a legitimate fixture correction
+with independent review and owner approval.
+
 ### 2.5 — Extract and simplify the reusable template
 
 Only now remove Ledgerkit-specific assumptions and package the
@@ -268,6 +296,12 @@ demonstrated value.
 package that still supports the full lifecycle, stable evidence and
 drift detection without Ledgerkit, an MCP server, LLM or Assure.
 
+**Amendment (proposed, 2026-12-13):** if Stage 2.4a is adopted, extend
+this exit evidence to include the *minimum proven* protected-oracle
+conventions as an **optional** template capability — a consumer
+without 2.4a's threat model (Ledgerkit, for instance) adopts nothing
+extra. Not yet adopted; see `planning/phase-02-roadmap-refinement-protected-oracle.md`.
+
 ### 2.6 — Independently adopt and assess value
 
 Have a fresh-context agent or developer use the package in a second
@@ -275,6 +309,15 @@ small repository (or suitably representative clean-room consumer),
 with no private project-specific integration. Independently inspect
 actual changes, fixtures, test outcomes, documentation reconciliation
 and knowledge retrieval.
+
+**Amendment (proposed, 2026-12-13):** ShinyLab (a headless Pokémon
+FireRed/LeafGreen emulator-automation project targeting Raspberry Pi
+ARM64) is proposed as this stage's **candidate** second consumer,
+subject to separate owner approval and technical feasibility — not a
+commitment, and not yet adopted. Its own first vertical slice (one
+independently verified emulator-based shiny-hunting capability) would
+need its own focused plan; see
+`planning/phase-02-roadmap-refinement-protected-oracle.md`.
 
 Evaluate:
 

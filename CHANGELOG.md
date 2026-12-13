@@ -938,3 +938,30 @@ approval, not granted by this confirmation.
 - Ledgerkit's own repository, PRs and CI were not re-inspected this
   round beyond what Stage 2.2's closeout already recorded; nothing
   here implies new findings there.
+
+## Proposed roadmap refinement: protected independent oracle standard (2026-12-13)
+
+### Added
+
+- `planning/phase-02-roadmap-refinement-protected-oracle.md`: records
+  the owner's request to insert a candidate Stage 2.4a (protected
+  independent oracle standard) between Ledgerkit dogfooding and
+  template extraction, and to name ShinyLab (a headless Pokémon
+  FireRed/LeafGreen emulator-automation project) as Stage 2.6's
+  candidate second consumer. **Proposed, not yet adopted.**
+
+### Changed
+
+- `planning/ROADMAP.md`'s Phase 2 stage table and
+  `planning/phase-02-template.md`'s §2.4a/§2.5/§2.6 updated to show
+  the proposed sequencing, each marked explicitly as proposed/not
+  adopted — Stages 2.1–2.2's Completed status and every owner-approved
+  qualification are unchanged.
+
+Stage 2.3's own scope is explicitly **not** expanded into
+oracle-protection infrastructure by this amendment — see the separate
+protected-oracle design document and the Stage 2.3 implementation-ready
+plan below, kept in separate documents on purpose. No ADR is recorded
+for the protected-oracle architecture itself: this project's ADR
+status values (`Accepted`/`Superseded`/`Accepted (partial)`) have no
+honest way to represent a proposal awaiting a decision.
