@@ -11,8 +11,11 @@ Keep this concise and current; preserve completed-phase history under
 archive and original Phase 2 direction. Historical acceptance limitations
 remain in [the qualification record](../evidence/phase-1-owner-acceptance.md).
 
-**Phase 2 — In progress (Stages 2.1 and 2.2 completed, Stage 2.3 planning
-in review; later stages not implemented). Stage 2.1 Completed**
+**Phase 2 — In progress (Stages 2.1 and 2.2 completed, Stage 2.3 BUILD
+authorised; Implementation PR A not yet opened at time of writing —
+its own merge and Stage 2.3's own completion are both separate, later
+approvals, not granted by BUILD authorisation; later stages not
+implemented). Stage 2.1 Completed**
 (owner decision 2026-11-25, following the merge of
 [PR #4](https://github.com/ctosullivan/axiom-dev/pull/4) —
 [archive](archive/phase-02-stage-2.1/README.md)). **Stage 2.2

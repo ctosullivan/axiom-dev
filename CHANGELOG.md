@@ -1339,3 +1339,24 @@ self-authorising for its own eventual BUILD). Stage 2.3's row updated
 to "BUILD authorised... In progress." `planning/CONTEXT.md` updated
 to match. Phase 2 remains not marked Completed; Stage 2.3 remains not
 marked Completed.
+
+## Final corrective round: Codex + independent review (2026-12-13)
+
+- `README.md`, `ROADMAP.md`'s and `CONTEXT.md`'s summary lines, and
+  the implementation plan's own header still said "awaiting
+  independent review and owner authorisation" after BUILD had been
+  authorised -- a real risk of a fresh session stopping or reopening
+  the planning cycle. Fixed: all four now distinguish BUILD
+  authorisation, Implementation PR A's own merge, and Stage 2.3's own
+  completion as three separate gates.
+- SS7.4's obligation diff now explicitly reuses the existing
+  normalised path extraction (preventing a false positive on a
+  cosmetic reference-text edit) and exempts a properly-retired
+  claim's own dependency pairs from a duplicate finding already
+  covered by the claim-presence check. AC48/AC49 added.
+- AC43's fixture column now names both fixtures its own
+  failure-condition column required.
+- Two remaining design questions (pull_request-path base integrity;
+  rename/deletion disposition ambiguity) disclosed explicitly as open
+  items for PR A's own contract-first workstream, not fixed this
+  round and not silently assumed safe.

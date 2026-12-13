@@ -16,7 +16,7 @@ paths; do not duplicate them here.
 | Phase | Outcome | Status | Detail |
 |---|---|---|---|
 | 1 — Foundation | Evidence-based development lifecycle, validator and governance | **Completed** (owner decision 2026-11-22, with recorded qualifications) | [Archive](archive/phase-01/README.md) |
-| 2 — Practical value and reusable template | Demonstrate a complete, evidence-backed Ledgerkit vertical slice; extract a minimal portable package | **In progress** (Stages 2.1–2.2 Completed; Stage 2.3 planning in review; later stages not implemented) | [Phase 2 plan](phase-02-template.md) |
+| 2 — Practical value and reusable template | Demonstrate a complete, evidence-backed Ledgerkit vertical slice; extract a minimal portable package | **In progress** (Stages 2.1–2.2 Completed; Stage 2.3 BUILD authorised, in progress; later stages not implemented) | [Phase 2 plan](phase-02-template.md) |
 | 3 — Measured effectiveness and MCP | Deliver a thin, consumer-optional MCP adapter over Phase 2's API and test agent/retrieval strategies with an independent Assure harness | **Proposed** | Below |
 | 4 — Product maturity | Independent adoption, simplification, hardening and evidence-backed release | **Proposed** | Below |
 

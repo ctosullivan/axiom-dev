@@ -1,18 +1,26 @@
 # Stage 2.3 implementation-ready plan — Deterministic integrity and drift
 
-**Status: Implementation-ready, not authorised.** Expands
-`planning/phase-02-stage-2.3-plan.md` (the requirements-level plan,
-unchanged, preserved as historical record — see its own updated
+**Status: BUILD authorised, 2026-12-13** — **corrected, per native
+Codex review, to distinguish three separate gates that an earlier
+version of this status line left conflated**: (1) BUILD for
+Implementation PR A is authorised
+(`planning/prompts/011-stage-2.3-final-corrective-amendment-and-implementation.md`,
+`planning/prompts/012-stage-2.3-implementation-authorisation.md`) —
+implementation may proceed against this plan as it now stands; (2)
+Implementation PR A's own **merge** is a separate, later approval,
+not granted by this authorisation; (3) marking **Stage 2.3 Completed**
+in `planning/ROADMAP.md` is a further, separate approval, granted only
+after independent acceptance-criteria demonstration, per
+`docs/development-lifecycle.md`'s phase-acceptance procedure. A fresh
+session reading only this file should proceed to implement against
+it, not stop to re-seek planning authorisation that has already been
+given, nor treat BUILD authorisation as merge or completion approval.
+Expands `planning/phase-02-stage-2.3-plan.md` (the requirements-level
+plan, unchanged, preserved as historical record — see its own updated
 "Next" pointer) into the concrete form `AGENTS.md` §2/§11 require
 before BUILD starts: named functions/files, concrete fixtures,
 acceptance criteria with explicit verification method and failure
-condition. **This plan does not itself authorise BUILD.** Independent
-review and explicit human approval remain required, the same gate
-every prior Phase 2 stage used. Authorised by
-`planning/prompts/009-repository-reconciliation-roadmap-refinement-stage-2.3-planning.md`
-and, for this revision,
-`planning/prompts/010-stage-2.3-implementation-readiness-corrections.md`.
-Explicitly **not** the protected-oracle project
+condition. Explicitly **not** the protected-oracle project
 (`planning/phase-02-stage-2.4a-protected-oracle-design.md`) — that is
 a different problem (authority over the record), this is the
 originally-scoped one (mechanical correctness of the record).
@@ -1047,6 +1055,71 @@ same disposition mechanism as any other flagged obligation; `check-
 drift` only ensures the obligation cannot silently vanish along with
 the reference that would otherwise have raised it.
 
+**Two false-positive risks, closed explicitly after independent
+review of this PR's own final state found neither was stated:**
+
+- **Reformatting false positive.** The `(claim_id, path)` pair above
+  **must** be extracted using §5.5.1/§6's own existing normalisation
+  — the same file-level identity `impacted()`'s own matching already
+  uses, explicitly excluding qualifier/parenthetical commentary — not
+  a raw, literal string comparison of the `implementation[]`/
+  `tests[]`/`evidence[].ref` entry text. Reworded without stating this
+  explicitly, a BUILD-time implementation diffing literal strings
+  would treat an ordinary, semantically-null edit (rewording a
+  trailing parenthetical comment with no change to the resolved file)
+  as "the old pair disappeared, a new one appeared," wrongly demanding
+  a disposition for a no-op change. **This plan requires reusing the
+  one, already-specified extraction function for both purposes** —
+  not a second, parallel one that could silently diverge from it.
+- **Retirement false positive.** A claim retired via a correct
+  `resolved_into`/`resolves` pair (the second bullet above) must
+  **not** also trigger the first bullet's per-pair removal check for
+  every dependency that retired claim used to list — only the
+  claim-presence bullet applies to a properly-retired claim; the
+  per-pair bullet is scoped to a **surviving** claim whose own
+  dependency list shrank, not to a claim that is itself the subject of
+  a separate, already-covered retirement obligation. Implemented as an
+  ordering rule: evaluate claim-presence first; a claim already
+  flagged (or confirmed properly retired) by that check is excluded
+  from the per-pair check's own claim set, avoiding N duplicate
+  findings for one retirement.
+
+**Two further limitations, named explicitly, not fixed this round —
+disclosed because independent review found neither stated anywhere**:
+
+- **The `pull_request` path's merge-base computation (§7.1) has no
+  analogous integrity check to the `push` path's explicit
+  non-ancestor rejection.** If `main` itself were force-pushed after a
+  PR's recorded `base.sha` was captured (a real possibility — Ledgerkit's
+  `main` currently has no branch protection at all, §1), and that
+  orphaned commit happened to remain reachable in the fetched history,
+  `git merge-base` could resolve to an unexpectedly old common
+  ancestor. In practice `fetch-depth: 0` on a fresh checkout is
+  unlikely to retain an unreachable rewritten commit, so the far more
+  likely outcome is `git rev-parse --verify` failing closed first —
+  but that safety is incidental, not a checked invariant the way the
+  `push` path's ancestor check is. Not fixed, because a
+  `pull_request`-side analogue would need to validate `base.sha`
+  against the base branch's *current* tip, which GitHub's own event
+  payload does not directly provide a clean primitive for — named as
+  an open design question for PR A's own contract-first workstream,
+  not papered over.
+- **A `renamed` change's disposition is bit-for-bit indistinguishable
+  from a plain deletion's, under §7.3's literal binding rule.** A
+  disposition for a rename records `reviewed_after_blob: "absent"` at
+  `old_path` (genuinely true — the path no longer exists there) —
+  identical to what a deletion disposition would record. In practice
+  this is probably not exploitable (§5.3's unconditional
+  unresolved-reference check still fails closed if the register's own
+  reference isn't updated to `new_path`; if it is updated,
+  `impacted()` stops matching `old_path` and the old disposition
+  becomes moot rather than dangerous) — but this plan's own §7.1
+  requirement list names renames as a case the binding design must
+  "accommodate" without ever walking through what a rename disposition
+  actually looks like. Named here as an unresolved design ambiguity
+  for PR A's own contract-first workstream to settle with a concrete
+  fixture, not assumed safe by omission.
+
 **7.5 — Acceptance tests, exactly the table the authorising prompt
 specifies, each requiring an end-to-end fixture built from real Git
 commits (per Codex's own review), not a sidecar value merely
@@ -1263,7 +1336,7 @@ Dev's own `ci-required` gate.
 Each states the requirement, starting fixture, independently
 established expected outcome, verification method, required evidence,
 and failure condition — per the authorising prompt's own format.
-**AC1–AC16, AC19–AC20, AC29–AC31, AC34–AC47 are behavioural** (a specific
+**AC1–AC16, AC19–AC20, AC29–AC31, AC34–AC49 are behavioural** (a specific
 code output, independently runnable and falsifiable without
 interpretation); **AC17–AC18, AC21, AC32–AC33 are process criteria**
 (that a review/acceptance-test/integration/documentation activity
@@ -1317,11 +1390,13 @@ disposition/waiver fixture.
 | AC40 | Before/after blob binding rejects a coincidentally-matching different transition | A disposition reviewed for transition `blob_A -> blob_B`; a later, unrelated edit also happens to leave the path at `blob_B` but started from a different `blob_C` | `check-drift` treats this as a **new**, undispositioned finding — `reviewed_before_blob` does not match `blob_C` | Integration test, real Git commits | Test output | The old disposition is wrongly treated as still covering the new transition because only the resulting content was compared |
 | AC41 | Upstream transition binding rejects a reversed/repeated bump | A disposition covering `compatibility_target: 1.52.3 -> 1.52.4`; a later change bumps it `1.52.4 -> 1.52.5` then back to `1.52.4` | `check-drift` treats the second `-> 1.52.4` transition as a **new**, undispositioned finding | Integration test | Test output | The original disposition is wrongly treated as still covering the reversed transition because only the destination value was compared |
 | AC42 | Dependency changed while a claim's reference to it is simultaneously removed — obligation retained — **added after prompt 011's Finding 3** | A single change both edits `dep.py` and removes the claim's `implementation[]` entry naming it | §7.4's base-vs-head obligation diff flags the claim; `check-drift` exits 1 without a matching disposition | Integration test, real Git commits | Test output | Exits 0 — `impacted()` alone, reading only `candidate_head`, has nothing left to attribute the change to |
-| AC43 | Claim deleted outright — obligation retained, distinct from correct supersession | A claim file deleted with no `resolved_into`/`resolves` record anywhere | §7.4 flags the deletion itself; `check-drift` exits 1 | Integration test | Test output | Exits 0, or the same deletion via a correct supersession pair is wrongly also flagged (false positive on the legitimate case) |
+| AC43 | Claim deleted outright — obligation retained, distinct from correct supersession — **fixture column corrected after independent review** | **Two fixtures, both required, not one**: (a) a claim file deleted with no `resolved_into`/`resolves` record anywhere; (b) a second, separate claim retired via a correct `resolved_into`/`resolves` reciprocal pair, record preserved | (a) §7.4 flags the bare deletion; `check-drift` exits 1. (b) The legitimate supersession is **not** flagged at all | Integration test, both fixtures | Test output, both fixtures | Fixture (a) exits 0 (missed deletion), **or** fixture (b) is wrongly also flagged (false positive on the legitimate case) — the second half was previously only named in this row's own "Failure condition" column, with no corresponding fixture specified to actually build it against |
 | AC44 | Unresolved local reference fails unconditionally, independent of any `impacted()` finding — **added after prompt 011's Finding 4** | A claim with a genuinely broken `implementation[]` reference (fails §5.5.1's normalisation fallback too); the change set touches an unrelated file only | `check_unresolved_references` flags it; `check-drift` exits 1 despite `impacted()` returning `[]` | Integration test | Test output | Exits 0 because nothing in the change set happened to trigger `impacted()` — exactly Finding 4's own named gap |
 | AC45 | Historical `pinned_at` evidence validated against its own pin, not current `HEAD` | An `evidence[]` item with an explicit `pinned_at` naming an older revision at which its `ref` existed but no longer does at `candidate_head` | `check_unresolved_references` validates against `pinned_at`, not `candidate_head` — no failure | Integration test | Test output | Failure reported because the check validated against `candidate_head` instead of the evidence's own stated pin — a boundary case Finding 4's own table names explicitly |
 | AC46 | Two-PR dependency-removal evasion closed — **added after prompt 012's "dependency removal" finding** | Real two-PR Git fixture: PR 1 removes a claim's `implementation[]` reference to `dep.py` with `dep.py` itself untouched (merged); PR 2, later, edits `dep.py` freely, now referenced by no claim | `check-drift` flags PR 1 itself (reference removed, no disposition, §7.4's unconditional rule) — the obligation is caught at removal time, before PR 2 can ever exploit the gap | Integration test, real Git commits across two sequential merges | Test output for both PRs | PR 1 passes with no disposition required (the exact evasion this finding names), confirming the obligation was never raised at the only point it could have been |
 | AC47 | Non-fast-forward push rejected, not silently misattributed — **added after prompt 012's "Git comparison" finding** | A real disposable repository: a force-push to the evaluated branch such that the previous `before` SHA is no longer an ancestor of the new `after` SHA | `check-drift` exits 2 ("unsupported non-fast-forward update"), building no change record at all | Integration test, real Git commits (actual history rewrite + force-push semantics, reproduced locally) | Test output | `check-drift` silently computes a merge-base against an unrelated common ancestor and reports a misleading diff instead of rejecting the comparison |
+| AC48 | §7.4's obligation diff does not false-positive on a reformatted, semantically-null reference edit — **added after independent review** | A claim's `implementation[]` entry's trailing parenthetical commentary is reworded; the resolved file path is unchanged | `check-drift` exits 0 — no dependency-removal finding | Integration test, real Git commits | Test output | A disposition-requiring finding is raised for a no-op change, confirming the extraction used a literal string comparison instead of §5.5.1/§6's shared normalisation |
+| AC49 | §7.4's per-pair removal check does not duplicate a legitimate retirement's own finding — **added after independent review** | A claim retired via a correct `resolved_into`/`resolves` pair, whose own `implementation[]`/`tests[]` list is simultaneously cleared or left in place (both sub-cases) | `check-drift` raises exactly one finding (the claim-presence/retirement check), not one per dependency pair the retired claim used to list | Integration test, real Git commits, both sub-cases | Test output | More than one finding raised for a single, already-reviewed retirement |
 
 ## 10. Documentation consistency (Finding E)
 
@@ -1723,6 +1798,37 @@ three further targeted findings on the same material, each fixed) —
   disposition). Disclosed explicitly as an accepted, bounded
   limitation, not fixed — closing it would require machinery
   disproportionate to the narrow, contrived risk it addresses.
+
+**Round 8** — native Codex review plus a parallel independent
+fresh-context review (Level 2 per `docs/agent-isolation.md`, same
+operator/session, not mechanically isolated) of this PR's final
+state, several genuine findings, all addressed:
+
+- **Codex + independent review, same finding**: active documents
+  (`README.md`, `planning/ROADMAP.md`'s summary line,
+  `planning/CONTEXT.md`'s summary line, and this plan's own header)
+  still said "awaiting independent review and owner authorisation" or
+  "planning in review" after BUILD had actually been authorised —
+  risking a fresh session stopping or reopening the planning cycle
+  prompts 011/012 explicitly rule out. **Fixed**: all four corrected
+  to distinguish BUILD authorisation from Implementation PR A's own
+  merge and from Stage 2.3's own completion — three separate gates,
+  named as such, not conflated.
+- **Independent review only**: §7.4's obligation diff did not specify
+  reusing §5.5.1/§6's existing normalised extraction, risking a
+  false positive on a purely cosmetic reference-text edit; nor did it
+  exempt a properly-retired claim's own dependency pairs from a
+  second, duplicate finding already covered by the claim-presence
+  check. **Fixed**: both specified explicitly; AC48/AC49 added.
+- **Independent review only**: AC43's own fixture column named only
+  one of the two fixtures its failure-condition column actually
+  required. **Fixed**: both fixtures now named in the same row.
+- **Independent review only, disclosed not fixed**: the
+  `pull_request` path has no analogue to the `push` path's explicit
+  non-fast-forward rejection, and a `renamed` change's disposition is
+  indistinguishable from a plain deletion's under the literal binding
+  rule. Both named explicitly as open design questions for PR A's own
+  contract-first workstream, not silently assumed safe.
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);
