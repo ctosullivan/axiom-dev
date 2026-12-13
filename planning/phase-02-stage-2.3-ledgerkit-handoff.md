@@ -1,0 +1,160 @@
+# Stage 2.3 Ledgerkit implementation handoff (PR B)
+
+**Status: Prepared, not executed.** This is a self-contained handoff
+for a subsequent Ledgerkit-side orchestrator, per
+`planning/prompts/011-stage-2.3-final-corrective-amendment-and-implementation.md`
+§10 and `planning/prompts/012-stage-2.3-implementation-authorisation.md`
+§4. **It does not modify Ledgerkit, change its repository settings, or
+execute any of the steps below** — preparing this document is itself
+the only action taken under that authorisation. PR B does not start
+until Axiom Dev's own Implementation PR A has merged and this document
+has been independently reviewed in its own right, the same two-PR
+dependency Stage 2.2 established and Stage 2.3's own plan
+(`planning/phase-02-stage-2.3-implementation-plan.md` §11) retains.
+
+## 1. Preconditions
+
+- Axiom Dev Implementation PR A merged to `main`.
+- The exact merge commit SHA recorded here before PR B starts (left
+  blank; fill in at that time — **do not infer it from this document's
+  own authoring date**).
+- Ledgerkit's own `main` re-confirmed in sync with `origin/main`, no
+  uncommitted changes, before branching.
+
+## 2. Pinned-library adoption
+
+- Update `dev-docs/tools/axiom_knowledge/PINNED-REVISION.md` to name
+  Implementation PR A's merge commit (replacing the current pin,
+  `1dbb0abfdef567ec9f3d11595d5efcc0b25e9819`).
+- Copy `src/axiom_knowledge/` from that exact commit, verbatim,
+  exactly as the existing pin was established — no modification during
+  the copy.
+- `NOTICE`/`LICENSE` copied verbatim from the same commit's repository
+  root, unchanged from the existing convention.
+- **No change to the launcher script**
+  (`dev-docs/tools/axiom_knowledge/axiom-knowledge`) is anticipated —
+  it already self-bootstraps its dedicated venv and resolves relative
+  to its own location; the new `check-drift` subcommand is reached
+  through the same `python3 -m axiom_knowledge "$@"` invocation the
+  launcher already performs. **Verify this assumption against the
+  actual merged PR A code before relying on it** — if PR A's CLI
+  changes require a different invocation shape, update the launcher
+  then, not speculatively now.
+- No change to `pyproject.toml` — confirmed by this round's own
+  reconciliation that the launcher's dedicated venv keeps
+  `axiom_knowledge`'s PyYAML dependency entirely outside Ledgerkit's
+  own zero-mandatory-dependency contract (`dependencies = []`).
+
+## 3. Real-register baseline validation
+
+Before adding any new CI wiring, run `check-drift` by hand against
+Ledgerkit's real register at its current `main`, with
+`--base-ref`/`--candidate-head` both set to the same current `HEAD`
+(a trivial, empty-diff comparison), to confirm:
+
+- Zero duplicate IDs, zero malformed records, zero missing/`"latest"`
+  source revisions — consistent with this round's own 49-entry
+  inventory (`planning/phase-02-stage-2.3-implementation-plan.md` §5.5).
+- Zero dangling `resolved_into`/`resolves`/`related` links.
+- Zero unresolved local references beyond what the existing
+  `unresolved_reference` diagnostics already report (the known
+  `path:symbol`-shape gap on `LK-COMPAT-PARSER-TAG-COMMODITY-001`,
+  already disclosed in the Stage 2.2 migration handoff — confirm it is
+  still exactly that one case, not a regression).
+- `check-drift` exits `0` on this trivial comparison. **If it does
+  not**, stop and escalate before proceeding to CI wiring — a clean
+  baseline is this handoff's own precondition, not something PR B is
+  meant to establish by trial and error against real CI.
+
+## 4. Consumer CI wiring
+
+Add the `register-drift` job to `.github/workflows/tests.yml`, exactly
+as `planning/phase-02-stage-2.3-implementation-plan.md` §8.3 specifies
+(merge-base comparison, explicit `ref:` checkout pin, `fetch-depth: 0`,
+`--base-ref`/`--candidate-head` flags) — copy the exact YAML from that
+section at PR B's own start time, not from memory, since §8.3 may have
+been further corrected during PR A's own review cycle. Do not touch
+the existing 5-leg Python test matrix.
+
+## 5. Positive and negative acceptance scenarios
+
+On a **disposable branch**, never real `main`:
+
+- Seed a real duplicate ID (copy an existing entry's file, change
+  nothing but the filename) → confirm `register-drift` fails.
+- Seed a real dangling `resolved_into` (edit one existing entry to
+  point at a nonexistent id) → confirm failure.
+- Remove a real claim's `implementation[]` reference to a real
+  dependency, in a commit that does not touch the dependency file
+  itself → confirm failure (AC46's own two-PR-evasion case,
+  demonstrated once on real data, not only Axiom Dev's synthetic
+  fixtures).
+- A real, legitimate edit to an unrelated file (e.g. a `README.md`
+  typo fix) → confirm `register-drift` passes.
+- Revert every seeded fixture before merging anything from this
+  disposable branch into real `main` — the branch itself may be
+  deleted afterward; its only purpose is this demonstration.
+
+## 6. Consumer-side regression tests
+
+Run Ledgerkit's existing 935-test `unittest` suite, unchanged, to
+confirm the pin bump and new CI job introduce no regression to
+Ledgerkit's own accounting/query behaviour — this PR touches no
+Ledgerkit source file outside `dev-docs/tools/axiom_knowledge/` and
+`.github/workflows/tests.yml`.
+
+## 7. Documentation updates
+
+- `dev-docs/compat-register/README.md`: add the brief usage note for
+  `check-drift` and the `knowledge/impact-dispositions/` sidecar
+  convention, per §8.3's own instruction — a short addition, not a new
+  standalone document.
+- Ledgerkit's own `CONTEXT.md`/equivalent session-continuity record,
+  if one exists at PR B's own time: note the pin bump and new CI job.
+
+## 8. Independent verification
+
+Repeat Stage 2.2's own discipline, not a new standard: a
+separately-dispatched, fresh-context review re-verifies §3's real
+baseline (above) and §5's acceptance scenarios directly against the
+merged PR B diff, not against the implementing session's own account
+— the same "re-ran all acceptance criteria hands-on in a fresh clone"
+practice Ledgerkit's own Stage 2.2 retro already recorded. Disclose the
+actual isolation level achieved, per `docs/agent-isolation.md`'s
+taxonomy, honestly.
+
+## 9. Proposed required-merge-check configuration (not performed here)
+
+Once PR B has merged and `register-drift` has run successfully on
+real `main` at least once, the **proposed** owner action (not
+performed under this or any prior authorisation) is: configure a
+GitHub ruleset or branch-protection rule on Ledgerkit's `main`
+requiring the `register-drift` check by its exact name, mirroring
+Axiom Dev's own existing ruleset (`27827763`, confirmed active,
+`docs/ci-enforcement-setup.md`). This is Finding D's "merge
+enforcement" level (4), distinct from "pipeline enforcement" (3, which
+PR B itself demonstrates) — named here as the next owner decision, not
+assumed or performed.
+
+Separately, per `planning/phase-02-stage-2.3-implementation-plan.md`
+§12's own resolved point 4: a required-reviewer count or CODEOWNERS
+rule on Ledgerkit's `main` is the actual mitigation for the
+self-certified-disposition limitation §7.3 discloses — a mechanical
+content-match check on a disposition sidecar is not a substitute for a
+human merge-review requirement that does not currently exist on
+Ledgerkit (confirmed, §1 of the implementation plan). This is also a
+proposed owner action, not performed here.
+
+## 10. Required owner approvals
+
+1. Approval to begin PR B at all, once PR A has actually merged.
+2. Approval to merge PR B itself, after its own independent review and
+   CI are clean — a separate decision from (1), per this project's
+   existing convention that authorising a stage's BUILD is not the
+   same as approving any specific PR's merge.
+3. The two proposed GitHub configuration actions in §9, each a
+   separate, later decision, contingent on PR B having already
+   demonstrated the mechanism works on real `main`.
+
+Next: [Stage 2.3 implementation plan](phase-02-stage-2.3-implementation-plan.md);
+[active roadmap](ROADMAP.md).
