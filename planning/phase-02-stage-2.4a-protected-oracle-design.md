@@ -384,14 +384,35 @@ authority/execution isolation, not invented fresh).
    publication job only — the candidate-execution job never references
    that environment and therefore never has the credential in scope,
    regardless of what that job's own step sequence does.
-5. The candidate repository's own `ci-required`-style gate may
-   *additionally* require the oracle's published verdict (e.g. via a
-   check posted back to the candidate PR, or a required status check
-   the oracle repository's workflow reports using *its own* identity,
-   distinct from the candidate repository's `github-actions` App
-   instance) — this is how §3's independence actually becomes a merge
-   gate for the candidate, closing the loop §5.2 shows a single-repo
-   gate cannot close alone.
+5. **The candidate repository's merge rules `must` require the
+   oracle's published verdict — not optionally, and not satisfiable
+   by anything the candidate repository's own credential controls.**
+   **Corrected after native Codex review of this document's second
+   draft** — "may additionally" (the original wording) is a real
+   defect, not a style choice: an optional dependency permits
+   installing this standard with no oracle-backed merge restriction at
+   all, and even where wired, if the check that asserts "the oracle
+   passed" is itself a workflow living in the **candidate** repository
+   (querying the oracle and self-reporting), the implementing agent's
+   same credential that can edit any other candidate-repository
+   workflow (§5.2) can edit that one too, making it always report
+   success regardless of the real verdict — the identical bypass §5.2
+   already demonstrates, one level up, not actually closed by the
+   original wording despite claiming to close it. The corrected
+   requirement: the required status check on the candidate repository
+   must be **posted by the oracle repository's own workflow, using
+   its own distinct identity/credential** (never the candidate's
+   `github-actions` App instance), and that check must be configured
+   as **required** in the candidate repository's own ruleset/branch
+   protection by the **repository owner**, not by the implementing
+   agent's credential — mirroring this very planning round's own
+   constraint (`planning/prompts/009-...md` §3: ruleset/branch-protection
+   changes are owner-only, not available to the implementing session),
+   applied here as the actual enforcement mechanism rather than only
+   as a constraint on this round's own process. This is how §3's
+   independence actually becomes a merge gate for the candidate,
+   closing the loop §5.2 shows a single-repo gate cannot close alone —
+   now genuinely, not only in name.
 
 This is deliberately not a new product: two ordinary repositories, one
 ordinary cross-repository trigger, one ordinary environment-protection
@@ -503,7 +524,17 @@ verification:
    workflow to always report success, and observing that this does
    **not** change the oracle repository's independently published
    verdict (the concrete test of §5.2's finding, applied constructively
-   rather than just cited).
+   rather than just cited). **Extended after native Codex review**:
+   this alone is insufficient — the oracle repository's own record
+   being unaffected proves nothing about whether the *candidate*
+   repository's merge is actually blocked. The test must additionally
+   attempt to **merge** the candidate PR with the oracle's verdict
+   failing or absent, and observe GitHub itself refuse the merge,
+   because §6 point 5's required status check (posted by the oracle's
+   own identity, configured required by the owner) is what the
+   candidate repository's merge path actually depends on — not merely
+   that the oracle repository's own bookkeeping stayed correct while
+   the candidate repository remained mergeable regardless.
 6. A fabricated successful candidate result is rejected — a candidate
    that writes a locally-fabricated "pass" record (e.g. editing its
    own output file to claim success without actually running
@@ -645,6 +676,22 @@ upload/download, never a shared runner, and adding a named persistence/
 interception counterexample to the enforcement tests. Not disputed;
 this was a genuine architectural gap in the document's own stated
 mechanism, not a wording issue.
+
+**A second round of native Codex review**, against the corrected head
+(commit `22272c2`), found one further genuine P1 defect: §6 point 5's
+original "may additionally require the oracle's published verdict"
+made the candidate-side merge gate optional, and even where wired,
+did not specify that the check asserting the oracle's verdict must be
+posted by the oracle's own identity rather than a candidate-repository
+workflow the implementing agent's own credential could still edit to
+self-report success — the same §5.2 bypass, one level up, not actually
+closed despite the surrounding text claiming it was. Fixed (§6 point
+5, above): the candidate-side requirement is now mandatory, must be
+posted by the oracle's own identity, and must be configured required
+by the repository owner, not the implementing agent; enforcement test
+5 extended to actually attempt a merge with a failing/absent oracle
+verdict and observe GitHub itself block it, not merely observe the
+oracle's own bookkeeping stay correct. Not disputed.
 
 Next: `planning/phase-02-stage-2.3-implementation-plan.md` (the
 unrelated, already-scoped next BUILD increment);

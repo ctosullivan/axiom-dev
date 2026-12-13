@@ -1078,3 +1078,24 @@ is named as a proposed future file, not created by this round.
 Both reviewers' findings are disposed above; no finding was disputed
 or deferred. CI and the governed-document validator re-run clean on
 the corrected head (see the commit this entry accompanies).
+
+## Second review round (2026-12-13, PR #11, commit 22272c2)
+
+### Fixed — native Codex review, round 2 (1 genuine P1 finding)
+
+- `planning/phase-02-stage-2.4a-protected-oracle-design.md` §6 point
+  5: "may additionally require the oracle's published verdict" made
+  the candidate-side merge gate optional, and did not require that
+  check to be posted by the oracle's own identity rather than a
+  candidate-repository workflow the implementing agent's own
+  credential could edit to self-report success — the same §5.2 bypass,
+  one level up, not actually closed despite the surrounding text's
+  claim. Fixed: the candidate-side requirement is now mandatory,
+  posted by the oracle's own identity, and configured required by the
+  repository owner, not the implementing agent; enforcement test 5
+  extended to attempt an actual merge with a failing/absent oracle
+  verdict and observe GitHub block it, not merely observe the oracle's
+  own bookkeeping.
+
+This is this corrective cycle's second round (`AGENTS.md` §14 step 7
+permits up to three); not disputed, not deferred.
