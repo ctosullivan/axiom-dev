@@ -249,14 +249,14 @@ deferral, that is named as a deferral, not an omission.
 
 | Requirement | Source | Enforcement status | Acceptance criteria |
 |---|---|---|---|
-| Schema completeness and field validity | `phase-02-template.md` §2.3 | **To be implemented**, Stage 2.3 | AC4.4 (`upstream.compatibility_target` presence/non-"latest") |
+| Schema completeness and field validity | `phase-02-template.md` §2.3 | **To be implemented**, Stage 2.3 | AC35 (`upstream.compatibility_target` presence/non-"latest") — **corrected after native Codex review**, which found this row cited a nonexistent "AC4.4"; the check itself was also unenforced until this round's §5.4 fix |
 | Malformed records the native adapter already catches (bad `id`, non-mapping `upstream`/`ledgerkit`) | `native_adapter.py` lines 80–113 | **Already mechanically enforced for a direct `get()` lookup only — NOT for a register-wide scan** (`find()`, `impacted()`, or this stage's own integrity checks never saw a malformed record before this correction). **Corrected after native Codex review**, which found this row's original "already enforced, pre-existing" claim did not hold for the new whole-register scan this stage adds | Covered by existing 32-test suite for the `get()` case (unchanged); **AC34, new**, for the whole-register case |
 | Duplicate IDs | ADR 0008 Decision 4; `phase-02-template.md` §2.3 | **Partially implemented** (per-id lookup only); **to be completed**, Stage 2.3 | AC1 |
 | Stable identity, prohibited silent ID reuse | ADR 0008 Decision 4 (**corrected after independent review** — an earlier draft of this row cited ADR 0002 Decision 4, which is actually about the documentation-schema validator's own deferral to Stage 1.1, unrelated to identity; `knowledge-api-design.md` §2 already correctly cites ADR 0008 Decision 4 for this exact requirement, which this row now matches) | **Deferred, named explicitly, requires owner approval to accept as deferred** — see §5.6 | — (no AC; §5.6 states why and what would be needed) |
 | Dangling/non-reciprocal relationships, both directions | `phase-02-knowledge-api-design.md` §6 | **To be implemented**, Stage 2.3 | AC2, AC3, AC4(a), AC19, AC20 |
-| Explicit `related`-claim references | `phase-02-knowledge-api-design.md` §4 | **To be implemented**, Stage 2.3 | AC8, AC9 |
+| Explicit `related`-claim references, including CI-gate-side existence checking | `phase-02-knowledge-api-design.md` §4 | **To be implemented**, Stage 2.3 | AC8, AC9 (API read-time behaviour); **AC36, new** (the register-wide gate's own existence check — **corrected after native Codex review**, which found `check-drift` never scanned `related:` links at all, so `related()`'s own `dangling: true` marker could never make CI fail) |
 | Resolvable local source/evidence references, including the real register's actual reference formats | `phase-02-knowledge-api-design.md` §3f; this round's Finding B | **To be implemented**, Stage 2.3, with a normalisation rule grounded in a full real-register inventory | AC10–AC13, AC29–AC31 |
-| Required source-revision information | `phase-02-template.md` §2.3 | **To be implemented**, Stage 2.3 | AC4.4 |
+| Required source-revision information | `phase-02-template.md` §2.3 | **To be implemented**, Stage 2.3 | AC35 |
 | Relevant change-to-claim impact | ADR 0008 Decision 5; `phase-02-knowledge-api-design.md` §4 | **To be implemented**, Stage 2.3 (library); **to be demonstrated on real data**, PR B | AC10, AC11, AC21 |
 | Required impact disposition and waiver handling | This round's Finding A | **To be implemented**, Stage 2.3 (new this round — not previously specified anywhere, confirmed by checking the requirements plan and knowledge-API design, neither of which names a disposition/waiver mechanism) | AC22–AC28 |
 | `axiom-dev#9`'s precedence correction | Issue #9; Stage 2.2 closeout's conditional deferral | **To be implemented**, Stage 2.3 (owner-conditioned — Stage 2.2's own completion was conditioned on this) | AC5, AC6, AC7 |
@@ -394,6 +394,23 @@ Distinct from the shape-only `unresolved_reference` diagnostic
 `extract_unresolved_references` already produces for
 `implementation[]`/`tests[]`.
 
+**Explicit `related:` links, added after a second native Codex
+finding on this section** — a real, separate gap: a record whose only
+broken link is `related: [NONEXISTENT-ID]` (no `resolved_into`/
+`resolves` involved at all) was invisible to the scan above, and
+`check-drift` never calls `api.related()` either, so `related()`'s
+own read-time `dangling: true` marker (§6) could never make CI fail —
+contradicting `planning/phase-02-knowledge-api-design.md` §4's own
+explicit requirement that a dangling `related` reference be caught by
+the CI integrity check, not only surfaced at read time.
+**Fixed**: `check_dangling_relationships` also scans every record's
+`related:` list and confirms each named id exists in `index.records`
+— **existence only, deliberately not the reciprocal-link requirement**
+above, since `related` is an explicit, one-directional annotation
+(design §4: "no inferred graph... explicit only"), not a
+supersession pair; a target existing is sufficient, nothing on the
+target side is required to point back.
+
 **5.3 — Malformed `implementation[]`/`tests[]` entries.** Already
 covered by the existing `extract_unresolved_references` (shape-only)
 — this stage adds the **existence** check `impacted()` itself needs
@@ -404,14 +421,26 @@ diagnostic," distinct from an impact finding). No separate function
 needed beyond what §6 already builds, **extended by §5.5's
 normalisation rule below**.
 
-**5.4 — Required source-revision information.** `upstream.compatibility_target`
-must be present and non-`"latest"` for any record not `kind:
-unexplained_mismatch` (mirrors the native schema's own documented
-convention, `dev-docs/compat-register/schema.md` — mechanised here for
-the first time). **Confirmed as a clean baseline this round**: every
-one of the 49 live register entries already sets
+**5.4 — Required source-revision information.** **Corrected after
+native Codex review** — stating the requirement is not the same as
+enforcing it, and this section previously only did the former: no
+function existed to check it, §8.2's `check-drift` never called one,
+and §3's traceability matrix cited a nonexistent "AC4.4" that was
+never actually defined in §9 — three compounding gaps, not one. New
+function `integrity.check_source_revisions(index: RegisterIndex) ->
+list[dict]`: for every record not `kind: unexplained_mismatch`,
+confirms `upstream.compatibility_target` is present and not the
+literal string `"latest"`, returning one diagnostic per violation —
+same pattern as every other `check_*` function in this section, no
+new scan mechanism. `check-drift` (§8.2) calls this unconditionally,
+failing closed regardless of impact findings, exactly like §5.0's
+malformed-record check. **Confirmed as a clean baseline this round**:
+every one of the 49 live register entries already sets
 `compatibility_target: "1.52.4"` — a single, consistent value, never
-`"latest"` — direct inventory, §1.4 below, not assumed.
+`"latest"` — direct inventory, §1.4 below, not assumed, so this check
+has no real-data fixture of its own to migrate; PR B's own
+re-verification (§11) confirms the real register still passes it
+unchanged.
 
 **Concrete seeded-fault fixtures, §5.0–§5.2** (Axiom Dev's own
 synthetic fixtures, via `tests/axiom_knowledge_support.py`, no live
@@ -456,6 +485,19 @@ own existing citations):
   the stored error; `check-drift` exits 1 even when every valid claim
   in the same fixture register is otherwise untouched and unimpacted
   — the specific case Codex's own finding named.
+- **Fixture 8** (dangling `related:` link, §5.2, new after a second
+  native Codex finding): `write_claim("LK-COMPAT-X-009", related=["LK-COMPAT-X-010"])`
+  where `LK-COMPAT-X-010` is never written anywhere → the extended
+  `check_dangling_relationships` flags it (existence-only, no
+  reciprocal-link requirement); `check-drift` exits 1 even though no
+  `resolved_into`/`resolves` field is involved at all.
+- **Fixture 9** (required source-revision, §5.4, new after a third
+  native Codex finding): `write_claim("LK-COMPAT-X-011",
+  compatibility_target=None)` and, separately,
+  `write_claim("LK-COMPAT-X-012", compatibility_target="latest")` →
+  `check_source_revisions` flags both; `check-drift` exits 1 for
+  either, independently of whether any `impacted()` finding exists for
+  that claim.
 
 **5.5 — Reference-format compatibility with Ledgerkit's real register
 (Finding B).** A full, direct inventory of all 49 live register files
@@ -832,11 +874,13 @@ axiom-knowledge check-drift --base <sha> --head <sha> [--repo-root <path>]
 
 Internally: resolves `base`/`head` per §7.1 (failing closed if either
 doesn't resolve), builds change records per §7.2, calls
-`integrity.check_malformed_records`/`check_duplicate_ids`/`check_dangling_relationships`
-against the register at `head` — **`check_malformed_records` first,
-unconditionally, failing closed on any result regardless of what the
-other checks or `impacted()` find (§5.0, added after native Codex
-review)** — calls `api.impacted()` with the built change
+`integrity.check_malformed_records`/`check_source_revisions`/`check_duplicate_ids`/`check_dangling_relationships`
+against the register at `head` — **`check_malformed_records` and
+`check_source_revisions` run first, unconditionally, each failing
+closed on its own result regardless of what the other checks or
+`impacted()` find (§5.0/§5.4, both added after native Codex review);
+`check_dangling_relationships` now also scans explicit `related:`
+links for existence, §5.2** — calls `api.impacted()` with the built change
 records, **and separately performs its own direct
 `compatibility_target` diff per every claim per §7.2's correction**
 (never relying solely on whether `api.impacted()` itself returned an
@@ -932,7 +976,7 @@ Dev's own `ci-required` gate.
 Each states the requirement, starting fixture, independently
 established expected outcome, verification method, required evidence,
 and failure condition — per the authorising prompt's own format.
-**AC1–AC16, AC19–AC20, AC29–AC31, AC34 are behavioural** (a specific
+**AC1–AC16, AC19–AC20, AC29–AC31, AC34–AC36 are behavioural** (a specific
 code output, independently runnable and falsifiable without
 interpretation); **AC17–AC18, AC21, AC32–AC33 are process criteria**
 (that a review/acceptance-test/integration/documentation activity
@@ -978,6 +1022,8 @@ disposition/waiver fixture.
 | AC32 | `check-drift` interface and exit codes match §8.2 exactly | A representative run of each exit-code case (0/1/2) | Exit codes match §8.2's table; JSON report present on stdout for 0/1, a clear error on stderr for 2 | Direct CLI invocation, all three cases | Command output/exit code, captured | Any case's exit code or output shape diverges from §8.2 |
 | AC33 | Documentation consistency (Finding E) reconciled | `phase-02-template.md`'s "Planned" status line and stale minimum-reading-path pointer, plus `planning/ROADMAP.md`'s separate stale Phase 2 section heading (§10 below) | All three corrected; remaining "Phase 2 ... Planned" mentions confirmed to be dated historical records, correctly left unchanged | Direct grep/read across active planning docs | Diff of the corrective commit | A stale status reference in an *active* (non-historical) document found after this round and left uncorrected |
 | AC34 | Register-wide scan catches malformed records, not only valid-claim impact — **added after native Codex review** | Fixture 7 (§5.4): a register file with invalid YAML or missing `id`, no valid claim otherwise impacted | `check-drift` exits 1, naming the malformed file and its error, **even though** `impacted()` reports no finding at all | Unit test + integration test | Test output | Exits 0 because no valid claim was impacted — exactly the gap Codex's own finding named, where a malformed file silently disappears from every scan that only iterates `index.records` |
+| AC35 | Required source-revision information actually enforced, not only stated — **added after native Codex review** | Fixture 9 (§5.4): a claim with `compatibility_target` missing, and separately one with `"latest"` | `check_source_revisions` flags both; `check-drift` exits 1 for either | Unit test + integration test | Test output | Exits 0 for either case, or the check does not exist at all — the exact gap Codex's finding named, including that the matrix cited a nonexistent "AC4.4" for this requirement |
+| AC36 | Dangling explicit `related:` link caught by the mechanical gate, not only surfaced at read time — **added after native Codex review** | Fixture 8 (§5.2): a claim with `related: [<nonexistent id>]`, no `resolved_into`/`resolves` involved | `check_dangling_relationships` flags it (existence-only); `check-drift` exits 1 | Unit test + integration test | Test output | Not flagged, or `check-drift` still exits 0 because it never calls `related()` or scans `related:` directly — the exact gap Codex's finding named, contradicting design §4's explicit CI-catches-dangling-related-links requirement |
 
 ## 10. Documentation consistency (Finding E)
 
@@ -1250,6 +1296,32 @@ stage's *new* content is fixed; an already-reviewed, correct design
 elsewhere (`impacted()`'s own settled exemption) is not second-guessed
 merely because this stage's own gate needs a stronger rule than that
 design ever promised to provide on its own.
+
+**Round 5** (native Codex review of round 4's fixes, same PR, commit
+`91ccc11`): two further genuine P2 findings, both fixed —
+
+- §5.4 (and §3's traceability matrix) stated the required
+  source-revision rule as a requirement but never actually enforced
+  it: no `check_*` function existed for it, `check-drift` never called
+  one, and §3 cited a nonexistent "AC4.4" that was never defined in
+  §9. **Fixed**: added `integrity.check_source_revisions`, called
+  unconditionally by `check-drift`; AC35 replaces the dangling
+  citation.
+- §5.2's dangling-relationship scan covered `resolved_into`/`resolves`
+  in both directions but never scanned explicit `related:` links, and
+  `check-drift` never calls `api.related()` either — so a dangling
+  `related` reference could never make CI fail, contradicting design
+  §4's explicit requirement that it be caught mechanically, not only
+  surfaced at read time. **Fixed**: `check_dangling_relationships`
+  also existence-checks `related:` targets (no reciprocal-link
+  requirement, since `related` is intentionally one-directional); AC36
+  added.
+
+This is this PR's fifth corrective round. Each of the five rounds
+has fixed a real, independently-confirmed defect — none disputed,
+none deferred without an explicit, named reason (§3's own remaining
+deferral, historical ID reuse, is the one exception, and it is named
+as such, not silently absent).
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);

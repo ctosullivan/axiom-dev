@@ -1252,3 +1252,24 @@ independently-confirmed defect.
   restored, matching exactly what those acceptance criteria already
   assumed existed. A real internal-consistency gap this round's own
   work surfaced, not introduced by it.
+
+## Fifth Codex review round on this PR (2026-12-13, commit 91ccc11)
+
+### Fixed — native Codex review, round 5 (2 genuine P2 findings)
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §5.4/§3: the
+  required source-revision rule was stated but never enforced -- no
+  `check_*` function existed, `check-drift` never called one, and §3
+  cited a nonexistent "AC4.4." Fixed: added
+  `integrity.check_source_revisions`, called unconditionally; AC35
+  replaces the dangling citation.
+- Same plan, §5.2: the dangling-relationship scan never covered
+  explicit `related:` links, and `check-drift` never calls
+  `api.related()` either, so a dangling `related` reference could
+  never make CI fail -- contradicting the knowledge-API design's
+  explicit requirement that it be caught mechanically. Fixed:
+  `check_dangling_relationships` also existence-checks `related:`
+  targets; AC36 added.
+
+This is this PR's fifth corrective round. Each round has fixed a real,
+independently-confirmed defect.
