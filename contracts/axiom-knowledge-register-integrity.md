@@ -111,7 +111,18 @@ without redesign:
    `git diff --name-status -M <merge_base> <candidate_head>`.
 10. **Historical register snapshots** at `merge_base` and
     `candidate_head` are read via revision-aware `git show`/`git
-    ls-tree`, never a second working-tree checkout.
+    ls-tree` (`load_register_index_at_revision`), never the working
+    tree — for every one of checks A.1–A.5 and the obligation diff
+    (rule 13). **Found inaccurate by this PR's own independent review
+    before this clause was corrected**: an earlier version read the
+    working tree directly for `candidate_head`'s own side of these
+    checks, which a direct repro showed could misattribute a finding
+    in both directions (a healthy named revision blamed for a later
+    broken working tree, and vice versa). `api.impacted()` itself has
+    no revision-aware form (its own public signature reads the working
+    tree by construction, and is not duplicated here to give it one) —
+    see rule 15 below for how that one remaining dependency is
+    guarded.
 11. Calls, unconditionally and independently of one another's result:
     checks A.1–A.5 above (against `candidate_head`); `api.impacted()`
     (against the built change records); a **direct**
@@ -184,6 +195,17 @@ without redesign:
     change spec, or any other discovery/register failure) — distinct
     from `1` so a human reading CI output can tell "a real violation"
     from "the tool itself failed."
+15. **Working-tree precondition, explicitly guarded.** Before calling
+    `api.impacted()` (the one remaining working-tree-dependent
+    operation, rule 10's own note), `run_check_drift` verifies the
+    repository's actual checked-out `HEAD` equals the resolved
+    `candidate_head`; a mismatch fails closed (exit `2`) naming both
+    values, rather than silently evaluating `impacted()` against
+    whatever happens to be checked out. CI wiring (§8.3's own workflow
+    snippet) satisfies this by pinning `actions/checkout@v4`'s `ref:`
+    explicitly — this rule makes that precondition an enforced
+    invariant of the tool itself, not only an assumption about how CI
+    happens to be configured.
 
 ## Non-goals / disclosed limitations
 

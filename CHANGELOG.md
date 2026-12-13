@@ -1418,3 +1418,53 @@ resolved either way, and AC47 is not claimed as satisfied by the
 default CLI path.
 
 Not yet independently reviewed or Codex-reviewed; PR A not yet opened.
+
+## PR A corrective round: independent review (Level 2, 2026-12-13)
+
+Disclosed isolation: a freshly-dispatched subagent, same operator, no
+mechanical separation from the session that wrote the code (Level 2
+per `docs/agent-isolation.md`). One blocking finding, confirmed real
+before fixing:
+
+- `check-drift` read the live working tree (`native_adapter.load_register`)
+  for every `candidate_head`-side integrity check, silently
+  substituting whatever was actually checked out for whatever
+  `--candidate-head` named. Demonstrated wrong in both directions by
+  the reviewer's own repro scripts: a healthy named revision wrongly
+  inheriting a later, broken working tree's findings, and -- more
+  dangerous -- a broken named revision wrongly reported clean because
+  the working tree had since moved on to a fix. Contract clause 10
+  claimed this never happened; it was false for every check except
+  `check_identity_changes`.
+
+  Fixed: a new `load_register_index_at_revision` (mirroring
+  `native_adapter.load_register`'s exact malformed/duplicate-id
+  validation logic, sourced from `git show`/`git ls-tree` instead of
+  the filesystem) now backs *both* the `merge_base` and
+  `candidate_head` sides of every integrity check and the obligation
+  diff. `api.impacted()` itself has no revision-aware form and is not
+  given one here (its own public signature reads the working tree by
+  design, and duplicating its logic a second time was rejected as
+  worse than the alternative) -- instead, `run_check_drift` now
+  explicitly verifies the working tree's actual `HEAD` matches the
+  resolved `candidate_head` before calling it, failing closed (exit 2)
+  on a mismatch rather than silently evaluating the wrong tree.
+  `_ls_register_files` was also corrected to a non-recursive listing
+  (`git ls-tree --name-only <rev>:<dir>`, matching `load_register`'s
+  own "no nested descent" convention exactly) -- the prior `-r`
+  recursive form was a latent, lower-severity instance of the same
+  category of bug, not yet manifested in any real fixture.
+
+  Four new regression tests added
+  (`CandidateHeadIsRevisionAwareTests`), reproducing both of the
+  reviewer's repro directions plus a direct proof that the register
+  snapshot itself (not just the final exit code) is revision-aware.
+
+One minor nit fixed: `check_source_revisions` only distinguished
+"falsy" from the literal string `"latest"`, so a non-string truthy
+`compatibility_target` (e.g. an unquoted YAML float) would have
+silently passed. Fixed to require a string explicitly.
+
+Contract updated (clause 10 corrected to state what the code actually
+does now, plus a new clause 15 naming the explicit working-tree
+guard) rather than left overclaiming. 251/251 tests pass.

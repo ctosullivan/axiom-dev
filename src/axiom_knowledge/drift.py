@@ -25,7 +25,7 @@ import yaml
 from . import api
 from .discovery import discover_register_root, discover_repo_root
 from .errors import AxiomKnowledgeError, InvalidChangeSpecError
-from .native_adapter import extract_dependency_paths
+from .native_adapter import REGISTER_FILE_SUFFIX, RegisterIndex, extract_dependency_paths
 from .scope_manifest import SCOPE_MANIFEST_SUBDIR
 
 DISPOSITIONS_SUBDIR = "knowledge/impact-dispositions"
@@ -158,10 +158,22 @@ def build_change_records(repo_root: Path, merge_base: str, candidate_head: str) 
 
 
 def _ls_register_files(repo_root: Path, revision: str, register_relative: str) -> list[str]:
-    result = _git(repo_root, "ls-tree", "-r", "--name-only", revision, "--", register_relative)
+    """Non-recursive listing of `register_relative`'s own immediate
+    `*.yaml` children at `revision` -- the colon syntax
+    (`git ls-tree --name-only <rev>:<dir>`) lists exactly one tree
+    level, matching `native_adapter.load_register`'s own "one file per
+    entry, no nested descent" convention exactly (a `-r` recursive
+    listing, used here until this was checked directly against a real
+    nested-directory repro, would silently over-match a file a
+    non-recursive load would never see)."""
+    result = _git(repo_root, "ls-tree", "--name-only", f"{revision}:{register_relative}")
     if result.returncode != 0:
         return []
-    return [line for line in result.stdout.splitlines() if line.endswith(".yaml")]
+    return [
+        f"{register_relative}/{name}"
+        for name in result.stdout.splitlines()
+        if name.endswith(REGISTER_FILE_SUFFIX)
+    ]
 
 
 def _show_yaml(repo_root: Path, revision: str, path: str) -> dict | None:
@@ -175,22 +187,79 @@ def _show_yaml(repo_root: Path, revision: str, path: str) -> dict | None:
     return raw if isinstance(raw, dict) else None
 
 
-def load_register_at_revision(repo_root: Path, revision: str, register_relative: str) -> dict[str, dict]:
-    """A minimal, id-keyed register snapshot at an arbitrary revision --
-    not `native_adapter.load_register`, which only ever reads the current
-    working tree. Used for SS7.4's base-vs-head obligation diff and
-    SS7.2's upstream-bump detection, both of which need a *historical*
-    snapshot, not only the one `check-drift`'s own working-tree checkout
-    provides for `candidate_head`."""
-    register: dict[str, dict] = {}
-    for path in _ls_register_files(repo_root, revision, register_relative):
-        native = _show_yaml(repo_root, revision, path)
-        if native is None:
+def load_register_index_at_revision(repo_root: Path, revision: str, register_relative: str) -> RegisterIndex:
+    """A full, revision-aware `RegisterIndex` -- mirrors
+    `native_adapter.load_register`'s exact validation logic (malformed-
+    record and duplicate-id tracking included), sourced from `git show`/
+    `git ls-tree` instead of the working tree.
+
+    **Why this exists, found during independent review of this PR**:
+    `run_check_drift` previously called `native_adapter.load_register`
+    (a working-tree read) for `candidate_head`'s own side of every
+    integrity check, silently substituting whatever happened to be
+    checked out for whatever `--candidate-head` actually named --
+    demonstrated wrong in both directions by two real repro scripts (a
+    healthy named revision wrongly inheriting a broken working tree's
+    findings, and a broken named revision wrongly inheriting a fixed
+    working tree's clean result). This function, used for *both*
+    `merge_base` and `candidate_head`, is the fix: every integrity
+    check in this module now reads the named revision's own content,
+    never the working tree, regardless of what is actually checked
+    out."""
+    records: dict[str, dict] = {}
+    record_paths: dict[str, str] = {}
+    malformed_by_stem: dict[str, str] = {}
+    duplicate_ids: dict[str, list[str]] = {}
+
+    for path in sorted(_ls_register_files(repo_root, revision, register_relative)):
+        stem = path.rsplit("/", 1)[-1][: -len(REGISTER_FILE_SUFFIX)]
+        result = _git(repo_root, "show", f"{revision}:{path}")
+        if result.returncode != 0:
+            malformed_by_stem[stem] = f"{path}: could not be read at revision '{revision}'"
             continue
-        claim_id = native.get("id")
-        if isinstance(claim_id, str):
-            register[claim_id] = native
-    return register
+        try:
+            raw = yaml.safe_load(result.stdout)
+        except yaml.YAMLError as exc:
+            malformed_by_stem[stem] = f"{path}: invalid YAML ({exc})"
+            continue
+
+        if not isinstance(raw, dict):
+            malformed_by_stem[stem] = f"{path}: does not parse to a mapping"
+            continue
+
+        record_id = raw.get("id")
+        if not isinstance(record_id, str) or not record_id:
+            malformed_by_stem[stem] = f"{path}: missing or invalid (non-string) 'id' field: {record_id!r}"
+            continue
+
+        structural_error = None
+        for nested_field in ("upstream", "ledgerkit"):
+            nested_value = raw.get(nested_field)
+            if nested_value is not None and not isinstance(nested_value, dict):
+                structural_error = f"{path}: '{nested_field}' field must be a mapping, got {type(nested_value).__name__}"
+                break
+        if structural_error is not None:
+            malformed_by_stem[stem] = structural_error
+            continue
+
+        if record_id in duplicate_ids:
+            duplicate_ids[record_id].append(path)
+            continue
+        if record_id in records:
+            duplicate_ids[record_id] = [record_paths[record_id], path]
+            del records[record_id]
+            del record_paths[record_id]
+            continue
+
+        records[record_id] = raw
+        record_paths[record_id] = path
+
+    return RegisterIndex(
+        records=records,
+        record_paths=record_paths,
+        malformed_by_stem=malformed_by_stem,
+        duplicate_ids=duplicate_ids,
+    )
 
 
 def detect_upstream_changes(base_register: dict, head_register: dict) -> list[dict]:
@@ -363,28 +432,60 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
     runs every unconditional integrity check, runs `impacted()` plus the
     gate's own direct upstream-bump detection and base-vs-head
     obligation diff, cross-references everything against dispositions,
-    and returns one `DriftReport`."""
+    and returns one `DriftReport`.
+
+    **Every integrity check and register snapshot reads `candidate_head`
+    and `merge_base` via revision-aware Git reads
+    (`load_register_index_at_revision`), never the working tree** --
+    found necessary during independent review, which demonstrated by
+    direct repro that a prior version silently substituted whatever was
+    checked out for whatever `candidate_head` actually named, in both
+    the false-pass and false-fail direction.
+
+    `api.impacted()` has no revision-aware form of its own (design
+    SS3f/SS4's public signature reads the working tree by construction,
+    and this module does not duplicate its logic a second time to make
+    it one) -- so the one remaining working-tree dependency is guarded
+    explicitly below: a real revision mismatch fails closed (exit 2)
+    rather than silently evaluating the wrong tree."""
     from . import integrity
-    from .native_adapter import load_register
 
     resolved_repo_root = discover_repo_root(repo_root_arg)
     register_root = discover_register_root(resolved_repo_root)
     register_relative = str(register_root.relative_to(resolved_repo_root))
 
     merge_base = resolve_revisions(resolved_repo_root, base_ref, candidate_head)
+    resolved_candidate_head = _resolve(resolved_repo_root, candidate_head)
+    if resolved_candidate_head is None:
+        raise RevisionError(f"candidate_head '{candidate_head}' does not resolve in this repository")
 
-    head_index = load_register(register_root)
+    head_index = load_register_index_at_revision(resolved_repo_root, resolved_candidate_head, register_relative)
     integrity_findings: list[dict] = []
     integrity_findings.extend(integrity.check_malformed_records(head_index))
     integrity_findings.extend(integrity.check_source_revisions(head_index))
     integrity_findings.extend(integrity.check_duplicate_ids(head_index))
     integrity_findings.extend(integrity.check_dangling_relationships(head_index))
     integrity_findings.extend(
-        integrity.check_unresolved_references(head_index, resolved_repo_root, candidate_head)
+        integrity.check_unresolved_references(head_index, resolved_repo_root, resolved_candidate_head)
     )
 
-    base_register = load_register_at_revision(resolved_repo_root, merge_base, register_relative)
-    head_register = {cid: native for cid, native in head_index.records.items()}
+    base_index = load_register_index_at_revision(resolved_repo_root, merge_base, register_relative)
+    base_register = base_index.records
+    head_register = head_index.records
+
+    # `api.impacted()` and its own scope-manifest reads are a working-
+    # tree operation by construction (see this function's own
+    # docstring) -- fail closed rather than silently evaluate whatever
+    # happens to be checked out in place of `candidate_head`.
+    current_head = _resolve(resolved_repo_root, "HEAD")
+    if current_head != resolved_candidate_head:
+        raise RevisionError(
+            f"working tree HEAD ('{current_head}') does not match resolved "
+            f"candidate_head ('{resolved_candidate_head}'); api.impacted() reads "
+            "the working tree directly and cannot be evaluated safely against a "
+            "candidate_head that is not actually checked out -- check out "
+            "candidate_head explicitly before invoking check-drift"
+        )
 
     dispositions = _load_dispositions(resolved_repo_root)
     obligation_findings: list[dict] = []
@@ -399,11 +500,11 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
                 }
             )
 
-    change_records = build_change_records(resolved_repo_root, merge_base, candidate_head)
+    change_records = build_change_records(resolved_repo_root, merge_base, resolved_candidate_head)
     try:
         impact_reports = api.impacted(str(resolved_repo_root), change_records)
     except InvalidChangeSpecError as exc:
-        return DriftReport(merge_base=merge_base, base_ref=base_ref, candidate_head=candidate_head, error=str(exc))
+        return DriftReport(merge_base=merge_base, base_ref=base_ref, candidate_head=resolved_candidate_head, error=str(exc))
 
     for report in impact_reports:
         claim_id = report["claim_id"]
@@ -418,7 +519,7 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
             for dep in extract_dependency_paths(native):
                 if dep["value"] == path:
                     covered = _disposition_covers_path(
-                        disposition, dep["path"], resolved_repo_root, merge_base, candidate_head
+                        disposition, dep["path"], resolved_repo_root, merge_base, resolved_candidate_head
                     )
                     break
         if not covered:
@@ -467,18 +568,18 @@ def run_check_drift(repo_root_arg: str | None, base_ref: str, candidate_head: st
         claim_id = finding["claim_id"]
         disposition = dispositions.get(claim_id)
         if finding["check"] == "removed_dependency" and disposition is not None and not _disposition_is_malformed(disposition):
-            if _disposition_covers_path(disposition, finding["path"], resolved_repo_root, merge_base, candidate_head):
+            if _disposition_covers_path(disposition, finding["path"], resolved_repo_root, merge_base, resolved_candidate_head):
                 continue
         obligation_findings.append(finding)
 
     obligation_findings.extend(
-        check_identity_changes(resolved_repo_root, merge_base, candidate_head, register_relative)
+        check_identity_changes(resolved_repo_root, merge_base, resolved_candidate_head, register_relative)
     )
 
     return DriftReport(
         merge_base=merge_base,
         base_ref=base_ref,
-        candidate_head=candidate_head,
+        candidate_head=resolved_candidate_head,
         integrity_findings=integrity_findings,
         obligation_findings=obligation_findings,
     )

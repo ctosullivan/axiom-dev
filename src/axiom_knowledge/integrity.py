@@ -64,17 +64,19 @@ def check_source_revisions(index: RegisterIndex) -> list[dict]:
         if kind in _LEGITIMATELY_EMPTY_KINDS:
             continue
         target = (native.get("upstream") or {}).get("compatibility_target")
-        if not target or target == "latest":
-            findings.append(
-                {
-                    "check": "source_revision",
-                    "claim_id": claim_id,
-                    "reason": (
-                        f"upstream.compatibility_target is "
-                        f"{'missing' if not target else 'the literal string latest'}"
-                    ),
-                }
-            )
+        if not target or not isinstance(target, str) or target == "latest":
+            if not target:
+                reason = "upstream.compatibility_target is missing"
+            elif not isinstance(target, str):
+                # A YAML-parsed non-string value (e.g. an unquoted
+                # 1.52 parsed as a float) is truthy and never equals
+                # the literal string "latest", so it would otherwise
+                # silently pass this check -- found by independent
+                # review of PR A (axiom-dev PR #12).
+                reason = f"upstream.compatibility_target is not a string (got {type(target).__name__}: {target!r})"
+            else:
+                reason = "upstream.compatibility_target is the literal string latest"
+            findings.append({"check": "source_revision", "claim_id": claim_id, "reason": reason})
     return findings
 
 

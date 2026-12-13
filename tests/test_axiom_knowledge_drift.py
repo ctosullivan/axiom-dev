@@ -386,6 +386,70 @@ class ObligationDiffTests(DriftTestCase):
         self.assertTrue(any(f.get("check") == "identity_changed" for f in report.obligation_findings))
 
 
+class CandidateHeadIsRevisionAwareTests(DriftTestCase):
+    """Regression for a real finding from this PR's own independent
+    review (Level 2, fresh-context, same operator): `check-drift`
+    previously read the live working tree for every `candidate_head`-
+    side check, silently substituting whatever was checked out for
+    whatever `--candidate-head` actually named. Reproduced here as two
+    directions, matching the review's own two repro scripts, plus the
+    explicit working-tree-mismatch guard added to close the gap."""
+
+    def test_healthy_named_revision_not_blamed_for_a_later_broken_working_tree(self):
+        sup.write_claim(self.repo, "LK-D-032", implementation=[], tests=[], compatibility_target="1.52.4")
+        healthy_head = sup.git_rev_parse(self.repo, "HEAD")
+        # The working tree moves on to a broken state, but `candidate_head`
+        # still names the earlier, healthy commit.
+        sup.write_claim(self.repo, "LK-D-032", implementation=[], tests=[], compatibility_target=None, commit=True)
+        with self.assertRaises(drift.RevisionError):
+            # Working tree HEAD (broken) != resolved candidate_head
+            # (healthy) -- fails closed rather than silently evaluate
+            # the wrong tree in either direction.
+            drift.run_check_drift(str(self.repo), self.base, healthy_head)
+
+    def test_broken_named_revision_not_cleared_by_a_later_fixed_working_tree(self):
+        sup.write_claim(self.repo, "LK-D-033", implementation=[], tests=[], compatibility_target=None)
+        broken_head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_claim(self.repo, "LK-D-033", implementation=[], tests=[], compatibility_target="1.52.4", commit=True)
+        with self.assertRaises(drift.RevisionError):
+            drift.run_check_drift(str(self.repo), self.base, broken_head)
+
+    def test_candidate_head_matching_working_tree_runs_normally(self):
+        """The ordinary, correctly-configured case (working tree checked
+        out at exactly candidate_head) is unaffected by the guard."""
+        sup.write_claim(self.repo, "LK-D-034", implementation=[], tests=[], compatibility_target="1.52.4")
+        report = drift.run_check_drift(str(self.repo), self.base, "HEAD")
+        self.assertFalse(report.has_findings)
+
+    def test_integrity_checks_read_candidate_head_content_not_working_tree(self):
+        """Direct proof the register snapshot itself is revision-aware:
+        a claim malformed at an EARLIER revision but fixed by HEAD must
+        not be flagged when candidate_head is HEAD, and a register
+        state only ever committed at a NAMED non-HEAD revision is read
+        correctly when that revision is explicitly the candidate_head."""
+        sup.write_malformed_record(self.repo, "LK-D-035")
+        malformed_head = sup.git_rev_parse(self.repo, "HEAD")
+        # Fix it by removing the bad file entirely at a later commit.
+        (self.repo / sup.DEFAULT_REGISTER_RELATIVE / "LK-D-035.yaml").unlink()
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "remove malformed record")
+
+        # Evaluated against the fixed HEAD: no finding.
+        report_fixed = drift.run_check_drift(str(self.repo), self.base, "HEAD")
+        self.assertEqual(
+            [f for f in report_fixed.integrity_findings if f.get("check") == "malformed_record"], []
+        )
+
+        # Evaluated against the earlier, still-malformed commit as its
+        # OWN candidate_head (checking it out first, so the guard
+        # passes): the finding is correctly attributed to that revision.
+        sup.run_git(self.repo, "checkout", "-q", malformed_head)
+        report_malformed = drift.run_check_drift(str(self.repo), self.base, malformed_head)
+        self.assertTrue(
+            any(f.get("check") == "malformed_record" for f in report_malformed.integrity_findings)
+        )
+
+
 class CliExitCodeTests(DriftTestCase):
     def test_exit_0_clean(self):
         """AC32 (0)."""
