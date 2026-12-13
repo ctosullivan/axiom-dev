@@ -251,8 +251,8 @@ deferral, that is named as a deferral, not an omission.
 |---|---|---|---|
 | Schema completeness and field validity | `phase-02-template.md` §2.3 | **To be implemented**, Stage 2.3 | AC4.4 (`upstream.compatibility_target` presence/non-"latest") |
 | Malformed records the native adapter already catches (bad `id`, non-mapping `upstream`/`ledgerkit`) | `native_adapter.py` lines 80–113 | **Already mechanically enforced**, pre-existing | Covered by existing 32-test suite, unchanged by this plan |
-| Duplicate IDs | ADR 0002; `phase-02-template.md` §2.3 | **Partially implemented** (per-id lookup only); **to be completed**, Stage 2.3 | AC1 |
-| Stable identity, prohibited silent ID reuse | ADR 0002 Decision 4 | **Deferred, named explicitly, requires owner approval to accept as deferred** — see §5.6 | — (no AC; §5.6 states why and what would be needed) |
+| Duplicate IDs | ADR 0008 Decision 4; `phase-02-template.md` §2.3 | **Partially implemented** (per-id lookup only); **to be completed**, Stage 2.3 | AC1 |
+| Stable identity, prohibited silent ID reuse | ADR 0008 Decision 4 (**corrected after independent review** — an earlier draft of this row cited ADR 0002 Decision 4, which is actually about the documentation-schema validator's own deferral to Stage 1.1, unrelated to identity; `knowledge-api-design.md` §2 already correctly cites ADR 0008 Decision 4 for this exact requirement, which this row now matches) | **Deferred, named explicitly, requires owner approval to accept as deferred** — see §5.6 | — (no AC; §5.6 states why and what would be needed) |
 | Dangling/non-reciprocal relationships, both directions | `phase-02-knowledge-api-design.md` §6 | **To be implemented**, Stage 2.3 | AC2, AC3, AC4(a), AC19, AC20 |
 | Explicit `related`-claim references | `phase-02-knowledge-api-design.md` §4 | **To be implemented**, Stage 2.3 | AC8, AC9 |
 | Resolvable local source/evidence references, including the real register's actual reference formats | `phase-02-knowledge-api-design.md` §3f; this round's Finding B | **To be implemented**, Stage 2.3, with a normalisation rule grounded in a full real-register inventory | AC10–AC13, AC29–AC31 |
@@ -632,6 +632,36 @@ is introduced beyond what `AGENTS.md` §11 already lists, since a
 waiver here is a knowledge-affecting commit like any other, not a
 governance or phase-completion action.
 
+**What a disposition file does and does not prove, stated explicitly
+after independent review** — mirroring the same disclosure
+`planning/phase-02-knowledge-api-design.md` §3b already makes for
+`verified_by`, not a new standard invented here: `check-drift`
+mechanically verifies only that `acknowledged_paths`' `at_revision`
+values match the dependency's real last-touch commit, and that
+`reviewed_by`/`reviewed_date` are present and non-empty. It does
+**not**, and cannot, mechanically verify that the named `reviewed_by`
+identity is actually distinct from whoever authored the triggering
+change — that remains a **process** guarantee, exactly as
+`docs/agent-isolation.md` already treats every other isolation-level
+claim in this project, not something a string field can prove by its
+presence. **This is a real, disclosed limitation, not a defect this
+plan claims to close**: on a repository with no merge-enforced human
+review (confirmed for Ledgerkit specifically, §1 — no ruleset, no
+classic branch protection), a single unreviewed commit could in
+principle touch a dependency *and* add a matching, self-authored
+disposition in the same commit, and `check-drift` would exit 0. This
+is, in miniature, the same authority-over-the-record problem Stage
+2.4a exists to address at a larger scale (`planning/phase-02-stage-2.4a-protected-oracle-design.md`
+§1) — named explicitly here, not silently relied on "same discipline
+as every other field" to wave off, per independent review's own
+finding that the parallel had gone unstated. **This does not pull
+Stage 2.4a's scope into Stage 2.3** — the mitigation for Ledgerkit
+specifically is the same one §12 already names as a required owner
+decision (configuring merge-enforced review/required status checks on
+Ledgerkit's `main`), not a new protected-oracle mechanism; disclosing
+a known gap is not the same as being required to close it within this
+stage.
+
 **7.4 — Acceptance tests, exactly the table the authorising prompt
 specifies, each requiring an end-to-end fixture built from real Git
 commits (per Codex's own review), not a sidecar value merely
@@ -903,7 +933,13 @@ precedent:**
    synthetic fixtures only — **no live Ledgerkit checkout required**,
    exactly Stage 2.2 PR 2a's pattern. Deliverable: a mergeable,
    independently reviewed Axiom Dev PR with AC1–AC20, AC22–AC32
-   demonstrated on synthetic data (AC21's real-data half is PR B's).
+   demonstrated on synthetic data. **AC21 is corrected to read as
+   entirely PR B's own deliverable, not split into a synthetic half**
+   (unlike AC22–AC28, which genuinely have both a synthetic and a
+   real-data method) — an earlier draft's "AC21's real-data half is PR
+   B's" wrongly implied a synthetic half existed elsewhere, found by
+   independent review; AC21 is specifically about wiring into
+   Ledgerkit's own CI, which has no meaningful synthetic-only form.
 2. **PR B — Ledgerkit consumer verification and CI wiring.** Once PR A
    merges and Axiom Dev's own pinned revision is bumped (mirroring
    `PINNED-REVISION.md`'s existing convention):
@@ -940,8 +976,13 @@ review and explicit human approval first (§12).
 4. **Owner decision required, separately**: whether to configure
    Ledgerkit's GitHub repository settings to make the new
    `register-drift` check a merge-enforced (level 4) requirement, once
-   PR B exists and the check name is known — not performed by this
-   plan or its eventual PRs.
+   PR B exists and the check name is known, **and** whether to add a
+   required-reviewer count/CODEOWNERS rule on Ledgerkit's `main` — the
+   latter is the actual mitigation for §7.3's disclosed
+   self-certified-disposition gap (a mechanical revision-match check
+   cannot substitute for a human merge-review requirement that
+   currently does not exist on Ledgerkit, confirmed §1) — not
+   performed by this plan or its eventual PRs.
 5. Stage 2.3 marked Completed in `planning/ROADMAP.md` only after
    independent acceptance-criteria demonstration and explicit owner
    confirmation, per `docs/development-lifecycle.md`'s phase-acceptance
@@ -1023,6 +1064,50 @@ PR, commit `4e5788f`): two further genuine findings, both fixed —
   `github.event.pull_request.head.sha` with a `github.sha` fallback
   for the `push` case, matching §7.1's own prose contract, which the
   YAML example had not actually carried through correctly.
+
+**Independent fresh-context review** (dispatched in parallel with
+round 3's Codex request, against the same commit `4e5788f`;
+independently re-derived Finding B's entire 49-entry inventory from
+the real Ledgerkit register rather than trusting this plan's table,
+and independently re-confirmed Finding D/E's claims against the real
+code/CI/settings rather than this plan's narrative) found the same
+two Codex defects above (confirming them independently, not merely
+restating them) **plus three further genuine findings, not previously
+caught**, all fixed:
+
+- §3's traceability matrix cited "ADR 0002 Decision 4" for the
+  duplicate-ID/stable-identity rows — that decision is actually about
+  the documentation-schema validator's deferral to Stage 1.1, unrelated
+  to identity. **Fixed**: corrected to ADR 0008 Decision 4, matching
+  how `knowledge-api-design.md` §2 already, correctly, cites the same
+  requirement.
+- §7.3/§7.4 did not disclose that a disposition's `reviewed_by` field
+  is checked only for presence, never for actual independence from the
+  triggering change's author — a real honesty gap relative to this
+  project's own existing precedent (`knowledge-api-design.md` §3b's
+  explicit "necessary, not sufficient" disclosure for `verified_by`).
+  **Fixed**: added the same disclosure, named the concrete exploit
+  (a single unreviewed commit on Ledgerkit, which has no merge-enforced
+  review today, could touch a dependency and self-author a matching
+  disposition in one commit), and named this as, in miniature, the
+  same authority-over-the-record problem Stage 2.4a addresses at
+  larger scale — without pulling that stage's scope into this one;
+  §12's owner-decision list extended to name the actual mitigation
+  (a required-reviewer/CODEOWNERS rule on Ledgerkit, not a new
+  protected-oracle mechanism).
+- §11's PR A deliverable list said "AC21's real-data half is PR B's,"
+  wrongly implying AC21 had a synthetic half elsewhere, unlike
+  AC22–AC28 which genuinely do. **Fixed**: reworded to state AC21 is
+  entirely PR B's deliverable.
+
+**Isolation actually achieved**, stated per `docs/agent-isolation.md`'s
+own taxonomy, not overstated: **Level 2 — fresh-context dispatch, same
+operator/session, best-effort isolation**, not mechanically enforced.
+The reviewer had no prior conversation history and independently
+re-derived its conclusions from the real repositories and GitHub's
+API rather than trusting this plan's or the orchestrating session's
+own narrative — but it was dispatched by, and shares tooling/
+credentials with, the same session whose work it reviewed.
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);

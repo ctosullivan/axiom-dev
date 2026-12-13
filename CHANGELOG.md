@@ -1180,3 +1180,34 @@ permits up to three); not disputed, not deferred.
 Not disputed, not deferred. This is this PR's third corrective round;
 each round has fixed real, independently-confirmed defects, not
 stylistic disagreements.
+
+## Independent fresh-context review, 3 further findings (2026-12-13)
+
+### Fixed — independent review (dispatched in parallel with round 3's
+### Codex request, against the same commit)
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §3: the
+  traceability matrix cited "ADR 0002 Decision 4" for the
+  duplicate-ID/stable-identity rows — that decision is about the
+  documentation-schema validator's deferral to Stage 1.1, unrelated to
+  identity. Fixed: corrected to ADR 0008 Decision 4.
+- Same plan, §7.3/§7.4: did not disclose that a disposition's
+  `reviewed_by` field is checked only for presence, never for actual
+  independence from the triggering change's author. Fixed: added the
+  same "necessary, not sufficient" disclosure
+  `phase-02-knowledge-api-design.md` §3b already makes for
+  `verified_by`, named the concrete exploit (Ledgerkit has no
+  merge-enforced review today), and named this as, in miniature, the
+  same authority-over-the-record problem Stage 2.4a addresses at
+  larger scale, without pulling that scope into Stage 2.3.
+- Same plan, §11: "AC21's real-data half is PR B's" wrongly implied a
+  synthetic half existed elsewhere. Fixed: reworded.
+
+Independently re-confirmed, not merely restated: both of round 3's
+Codex findings (same two defects, found independently); Finding B's
+entire 49-entry inventory, re-derived from the real register, not
+trusted from this plan's own table; Finding D/E's claims against the
+real code, CI and GitHub settings.
+
+Isolation achieved: Level 2 (fresh-context, same operator/session,
+best-effort), stated explicitly, not overstated.
