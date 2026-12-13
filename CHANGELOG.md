@@ -1233,3 +1233,22 @@ This did not require reopening `impacted()`'s own settled design — the
 fix is entirely in `check-drift`'s own, separate trigger logic. This
 is this PR's fourth corrective round; each round has fixed a real,
 independently-confirmed defect.
+
+### Fixed — second finding from the same round-4 Codex review, initially missed
+
+- `planning/phase-02-stage-2.3-implementation-plan.md` §3/§5.0: §3's
+  traceability matrix asserted malformed-record detection was
+  "already mechanically enforced, pre-existing" — true only for a
+  direct `get()` lookup, not for any register-wide scan this stage
+  adds, since `load_register` never adds a malformed file to
+  `records` at all. Fixed: added §5.0's `check_malformed_records`
+  function, called unconditionally by `check-drift`, failing closed
+  regardless of whether any valid claim was impacted; AC34 and
+  fixture 7 added.
+- **Self-correction, found while making the above fix**: the
+  "Concrete seeded-fault fixtures" bullet list (fixtures 1–6) that
+  AC1–AC4/AC19/AC20 already cited by number had been dropped entirely
+  from this document during an earlier round's full rewrite —
+  restored, matching exactly what those acceptance criteria already
+  assumed existed. A real internal-consistency gap this round's own
+  work surfaced, not introduced by it.

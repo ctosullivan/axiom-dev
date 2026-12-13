@@ -250,7 +250,7 @@ deferral, that is named as a deferral, not an omission.
 | Requirement | Source | Enforcement status | Acceptance criteria |
 |---|---|---|---|
 | Schema completeness and field validity | `phase-02-template.md` §2.3 | **To be implemented**, Stage 2.3 | AC4.4 (`upstream.compatibility_target` presence/non-"latest") |
-| Malformed records the native adapter already catches (bad `id`, non-mapping `upstream`/`ledgerkit`) | `native_adapter.py` lines 80–113 | **Already mechanically enforced**, pre-existing | Covered by existing 32-test suite, unchanged by this plan |
+| Malformed records the native adapter already catches (bad `id`, non-mapping `upstream`/`ledgerkit`) | `native_adapter.py` lines 80–113 | **Already mechanically enforced for a direct `get()` lookup only — NOT for a register-wide scan** (`find()`, `impacted()`, or this stage's own integrity checks never saw a malformed record before this correction). **Corrected after native Codex review**, which found this row's original "already enforced, pre-existing" claim did not hold for the new whole-register scan this stage adds | Covered by existing 32-test suite for the `get()` case (unchanged); **AC34, new**, for the whole-register case |
 | Duplicate IDs | ADR 0008 Decision 4; `phase-02-template.md` §2.3 | **Partially implemented** (per-id lookup only); **to be completed**, Stage 2.3 | AC1 |
 | Stable identity, prohibited silent ID reuse | ADR 0008 Decision 4 (**corrected after independent review** — an earlier draft of this row cited ADR 0002 Decision 4, which is actually about the documentation-schema validator's own deferral to Stage 1.1, unrelated to identity; `knowledge-api-design.md` §2 already correctly cites ADR 0008 Decision 4 for this exact requirement, which this row now matches) | **Deferred, named explicitly, requires owner approval to accept as deferred** — see §5.6 | — (no AC; §5.6 states why and what would be needed) |
 | Dangling/non-reciprocal relationships, both directions | `phase-02-knowledge-api-design.md` §6 | **To be implemented**, Stage 2.3 | AC2, AC3, AC4(a), AC19, AC20 |
@@ -329,6 +329,29 @@ new tests above introduce new expected values.
 
 ## 5. Identity and reference integrity
 
+**5.0 — Malformed records, whole-register — added after native Codex
+review, a genuine gap, not a restatement.** §3's traceability matrix
+originally asserted "malformed records the native adapter already
+catches" as "already mechanically enforced, pre-existing" — true only
+for a direct `get()` lookup of the exact malformed id/stem, confirmed
+wrong as a claim about **register-wide scanning**: `load_register`
+(`native_adapter.py` lines 59–113) records invalid YAML, a missing/
+non-string `id`, or a non-mapping `upstream`/`ledgerkit` field in
+`malformed_by_stem` and **skips the record entirely** — it is never
+added to `index.records`, so none of §5.1–§5.6's checks, nor
+`api.impacted()`, ever see it. A whole-register scan (duplicate IDs,
+dangling relationships, drift) could report a clean result while a
+genuinely malformed file sits in the same register, invisible to
+every check this plan otherwise specifies. **Fixed**: new function
+`integrity.check_malformed_records(index: RegisterIndex) ->
+list[dict]`, reading `index.malformed_by_stem` (already populated by
+`load_register`, no new scan, exactly `check_duplicate_ids`'s own
+pattern) and returning one diagnostic per malformed file, naming its
+path and the recorded error. `check-drift` (§8.2) calls this
+unconditionally and fails closed on any result, **independent of
+whether any valid claim was impacted** — the exact distinction
+Codex's own finding named.
+
 **5.1 — Duplicate ID, whole-register.** New function
 `integrity.check_duplicate_ids(index: RegisterIndex) ->
 list[dict]`, reading `index.duplicate_ids` (already populated by
@@ -389,6 +412,50 @@ the first time). **Confirmed as a clean baseline this round**: every
 one of the 49 live register entries already sets
 `compatibility_target: "1.52.4"` — a single, consistent value, never
 `"latest"` — direct inventory, §1.4 below, not assumed.
+
+**Concrete seeded-fault fixtures, §5.0–§5.2** (Axiom Dev's own
+synthetic fixtures, via `tests/axiom_knowledge_support.py`, no live
+Ledgerkit checkout required for this PR — same pattern as Stage 2.2's
+PR 2a; this list was missing from an earlier draft of this document
+despite the acceptance-criteria table already citing it by number —
+restored here, not newly invented, to match AC1–AC4/AC19–AC20/AC34's
+own existing citations):
+
+- **Fixture 1**: `write_duplicate_claim(repo, "LK-COMPAT-X-001")`
+  twice, writing two distinct files both declaring that id →
+  `check_duplicate_ids` returns exactly one diagnostic naming both
+  paths; `find("LK-COMPAT-X-001")` (or a broad substring query
+  matching it) does not silently omit it.
+- **Fixture 2**: `write_claim(..., resolved_into="LK-COMPAT-X-002")`
+  where `LK-COMPAT-X-002` is never written → `check_dangling_relationships`
+  flags it as dangling (forward direction, target does not exist).
+- **Fixture 3**: `write_claim("LK-COMPAT-X-003", resolved_into="LK-COMPAT-X-004")`
+  plus `write_claim("LK-COMPAT-X-004")` **without** setting its
+  `resolves` field back → flagged as non-reciprocal (forward
+  direction, target exists, reciprocal missing).
+- **Fixture 4**: a legitimate reciprocal pair (`resolved_into`/
+  `resolves` both set correctly on both records) → **no** diagnostic —
+  the negative-of-the-negative case, confirming the check doesn't flag
+  correct data in either direction.
+- **Fixture 5** (reverse-direction, missing target): `write_claim("LK-COMPAT-X-005",
+  resolves="LK-COMPAT-X-006")` where `LK-COMPAT-X-006` is never
+  written anywhere → flagged as dangling in the reverse direction —
+  the original single-direction algorithm would have passed this
+  silently.
+- **Fixture 6** (reverse-direction, non-reciprocal): `write_claim("LK-COMPAT-X-007",
+  resolves="LK-COMPAT-X-008")` plus `write_claim("LK-COMPAT-X-008")`
+  **without** setting its own `resolved_into` field back to
+  `LK-COMPAT-X-007` → flagged as non-reciprocal in the reverse
+  direction.
+- **Fixture 7** (malformed record, §5.0, new after native Codex
+  review): a register file with invalid YAML content (or a missing
+  `id` field), written directly (not through `write_claim`, which
+  always produces well-formed YAML) → `load_register` records it in
+  `malformed_by_stem`, never adds it to `records`;
+  `check_malformed_records` returns a diagnostic naming the file and
+  the stored error; `check-drift` exits 1 even when every valid claim
+  in the same fixture register is otherwise untouched and unimpacted
+  — the specific case Codex's own finding named.
 
 **5.5 — Reference-format compatibility with Ledgerkit's real register
 (Finding B).** A full, direct inventory of all 49 live register files
@@ -765,8 +832,11 @@ axiom-knowledge check-drift --base <sha> --head <sha> [--repo-root <path>]
 
 Internally: resolves `base`/`head` per §7.1 (failing closed if either
 doesn't resolve), builds change records per §7.2, calls
-`integrity.check_duplicate_ids`/`check_dangling_relationships` against
-the register at `head`, calls `api.impacted()` with the built change
+`integrity.check_malformed_records`/`check_duplicate_ids`/`check_dangling_relationships`
+against the register at `head` — **`check_malformed_records` first,
+unconditionally, failing closed on any result regardless of what the
+other checks or `impacted()` find (§5.0, added after native Codex
+review)** — calls `api.impacted()` with the built change
 records, **and separately performs its own direct
 `compatibility_target` diff per every claim per §7.2's correction**
 (never relying solely on whether `api.impacted()` itself returned an
@@ -862,8 +932,8 @@ Dev's own `ci-required` gate.
 Each states the requirement, starting fixture, independently
 established expected outcome, verification method, required evidence,
 and failure condition — per the authorising prompt's own format.
-**AC1–AC16, AC19–AC20, AC29–AC31 are behavioural** (a specific code
-output, independently runnable and falsifiable without
+**AC1–AC16, AC19–AC20, AC29–AC31, AC34 are behavioural** (a specific
+code output, independently runnable and falsifiable without
 interpretation); **AC17–AC18, AC21, AC32–AC33 are process criteria**
 (that a review/acceptance-test/integration/documentation activity
 actually happened, and was disclosed honestly) — a materially
@@ -907,6 +977,7 @@ disposition/waiver fixture.
 | AC31 | Evidence-ref Ledgerkit-local determination, both directions | One `ledgerkit/`-prefixed evidence ref, one bare-URL evidence ref | The first is existence-checked; the second is not checked at all | Unit test | Test output | Either direction misclassified |
 | AC32 | `check-drift` interface and exit codes match §8.2 exactly | A representative run of each exit-code case (0/1/2) | Exit codes match §8.2's table; JSON report present on stdout for 0/1, a clear error on stderr for 2 | Direct CLI invocation, all three cases | Command output/exit code, captured | Any case's exit code or output shape diverges from §8.2 |
 | AC33 | Documentation consistency (Finding E) reconciled | `phase-02-template.md`'s "Planned" status line and stale minimum-reading-path pointer, plus `planning/ROADMAP.md`'s separate stale Phase 2 section heading (§10 below) | All three corrected; remaining "Phase 2 ... Planned" mentions confirmed to be dated historical records, correctly left unchanged | Direct grep/read across active planning docs | Diff of the corrective commit | A stale status reference in an *active* (non-historical) document found after this round and left uncorrected |
+| AC34 | Register-wide scan catches malformed records, not only valid-claim impact — **added after native Codex review** | Fixture 7 (§5.4): a register file with invalid YAML or missing `id`, no valid claim otherwise impacted | `check-drift` exits 1, naming the malformed file and its error, **even though** `impacted()` reports no finding at all | Unit test + integration test | Test output | Exits 0 because no valid claim was impacted — exactly the gap Codex's own finding named, where a malformed file silently disappears from every scan that only iterates `index.records` |
 
 ## 10. Documentation consistency (Finding E)
 
@@ -1138,26 +1209,47 @@ own narrative — but it was dispatched by, and shares tooling/
 credentials with, the same session whose work it reviewed.
 
 **Round 4** (native Codex review of the above corrections, same PR,
-commit `32b2baa`): one further genuine P1, fixed — §7.2/§7.4's
-disposition-requirement trigger relied solely on whether
-`api.impacted()` itself returned a finding for an upstream bump, but
-design §4's own settled, correct exemption (a claim with no scope
-manifest, already bumped to `head`, is not flagged by `impacted()`
-itself — nothing for that function to compare) meant exactly that
-shape of legitimate bump could pass `check-drift` with **no**
-disposition at all, contrary to AC26's own stated requirement.
-**Fixed**: `check-drift` now performs its own direct
-`compatibility_target` diff, independently of `impacted()`'s own
-narrower rule, and requires a disposition for **any** detected bump
-regardless of whether `impacted()` separately flags it. AC26 extended
-with the explicit no-manifest sub-case Codex's own finding named. This
-did not require reopening `impacted()`'s own settled design — the fix
-is entirely in `check-drift`'s own, separate trigger logic, consistent
-with the discipline both this document and the authorising prompt
-apply throughout: a genuine gap in this stage's *new* content is
-fixed; an already-reviewed, correct design elsewhere is not
-second-guessed merely because this stage's own gate needs a stronger
-rule than that design ever promised to provide on its own.
+commit `32b2baa`): two further genuine findings, both fixed —
+
+- **P1**: §7.2/§7.4's disposition-requirement trigger relied solely on
+  whether `api.impacted()` itself returned a finding for an upstream
+  bump, but design §4's own settled, correct exemption (a claim with
+  no scope manifest, already bumped to `head`, is not flagged by
+  `impacted()` itself — nothing for that function to compare) meant
+  exactly that shape of legitimate bump could pass `check-drift` with
+  **no** disposition at all, contrary to AC26's own stated
+  requirement. **Fixed**: `check-drift` now performs its own direct
+  `compatibility_target` diff, independently of `impacted()`'s own
+  narrower rule, and requires a disposition for **any** detected bump
+  regardless of whether `impacted()` separately flags it. AC26
+  extended with the explicit no-manifest sub-case Codex's own finding
+  named. This did not require reopening `impacted()`'s own settled
+  design — the fix is entirely in `check-drift`'s own, separate
+  trigger logic.
+- **P2**: §3's traceability matrix asserted malformed-record detection
+  was "already mechanically enforced, pre-existing," true only for a
+  direct `get()` lookup, not for any register-wide scan this stage
+  adds — a malformed file (bad YAML, missing `id`) is silently invisible
+  to every check that only iterates `index.records`, including this
+  stage's own new duplicate/dangling/drift checks, since
+  `load_register` never adds it to `records` in the first place.
+  **Fixed**: added §5.0, a new `check_malformed_records` function
+  reading the already-populated `malformed_by_stem`, called
+  unconditionally by `check-drift` and failing closed regardless of
+  whether any valid claim was impacted; §3's row corrected; AC34 and
+  fixture 7 added. **Also found and fixed while locating where to add
+  this**: the "Concrete seeded-fault fixtures" bullet list (fixtures
+  1–6) that AC1–AC4/AC19/AC20 already cited by number had been
+  dropped entirely from an earlier draft of this document during a
+  prior round's rewrite — restored, not reinvented, matching exactly
+  what those acceptance criteria already assumed existed.
+
+Both rounds' fixes are consistent with the discipline this document
+and the authorising prompt apply throughout: a genuine gap in this
+stage's *new* content is fixed; an already-reviewed, correct design
+elsewhere (`impacted()`'s own settled exemption) is not second-guessed
+merely because this stage's own gate needs a stronger rule than that
+design ever promised to provide on its own.
 
 Next: [Stage 2.3 requirements plan](phase-02-stage-2.3-plan.md) (this
 plan's predecessor, preserved unchanged);
