@@ -1914,5 +1914,25 @@ defect. Fixed by moving the `project` check outside the kind-based
 exemption, so it applies unconditionally while the
 `compatibility_target` exemption itself is untouched. Two more
 regression tests added (one direct, one table-driven across all three
-`kind` values via `subTest`). 304/304 tests pass. See the final
-report for independent-review and Codex disposition.
+`kind` values via `subTest`). 304/304 tests pass.
+
+**Native Codex review requested against commit `cc03cce`; one finding,
+confirmed real and fixed.** `_resolve_one`/`extract_dependency_paths`
+(native_adapter.py) extracted a reference's path literally, preserving
+any leading `./` (e.g. `./pkg/mod.py:func`). The unconditional
+existence check (`check_unresolved_references`) resolves a
+`./`-prefixed Git tree path fine, so that reference was never reported
+as unresolved -- but `impacted()`'s own path-change matching and the
+drift gate's obligation diff both compare the extracted path literally
+against `_diff_name_status`'s Git-reported path, which never carries a
+`./` prefix. The two silently never matched: a real, undisposed
+modification to the referenced file produced **zero findings
+anywhere**, for as long as the reference kept its `./`-prefixed
+spelling -- reproduced live before the fix existed. Fixed: the
+extracted path is now canonicalized (`posixpath.normpath`) once, at
+the single shared extraction point every caller already relies on,
+rather than patched separately into each comparison site. Two
+regression tests added (one direct unit test on
+`extract_dependency_paths`, one end-to-end `run_check_drift` fixture).
+306/306 tests pass. Contract rule A (`extract_dependency_paths`
+paragraph) updated. See the final report for the full disposition.

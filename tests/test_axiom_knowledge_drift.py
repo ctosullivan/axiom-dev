@@ -792,6 +792,26 @@ class RegisterWideScanTests(DriftTestCase):
                 )
 
 
+class PathCanonicalizationTests(DriftTestCase):
+    def test_leading_dot_slash_reference_still_detects_modification(self):
+        """Found by native Codex review of this PR's own prompt-014
+        corrective commit: `implementation: ["./pkg/mod2.py:func"]`
+        extracted literally (with the leading `./` preserved) never
+        equality-matched `pkg/mod2.py` as Git's own diff reports it,
+        so a real, undisposed modification to the referenced file
+        produced zero findings anywhere -- a silent consumer-validation
+        bypass via path spelling alone."""
+        sup.write_claim(self.repo, "LK-D-071", implementation=["./pkg/mod2.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/mod2.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        _commit_file(self.repo, "pkg/mod2.py", "def func(): return 1\n")
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(
+            any(f.get("claim_id") == "LK-D-071" for f in report.obligation_findings),
+            report.obligation_findings,
+        )
+
+
 class MergeBaseAndNonFastForwardTests(DriftTestCase):
     def test_divergent_base_branch_excluded_from_candidate(self):
         """AC37."""

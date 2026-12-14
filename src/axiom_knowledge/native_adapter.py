@@ -19,6 +19,7 @@ interpretation is sound, not left as an unexplained implementation detail.
 """
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -261,6 +262,24 @@ def is_ledgerkit_local_token(token: str) -> bool:
     return token.startswith("ledgerkit/") or token.startswith("tests/")
 
 
+def _canonicalize_path(path: str) -> str:
+    """Found by native Codex review of this PR's own prompt-014
+    corrective commit: a repository-relative spelling such as
+    `./pkg/mod.py` is accepted by the unconditional existence check
+    (Git resolves `./`-prefixed tree paths fine) but never equality-
+    matches `pkg/mod.py` as `_diff_name_status`/Git itself always
+    reports it -- `_impacted_for_path_change()`'s literal `!=`
+    comparison (api.py) then silently never fires for that claim, no
+    matter how the referenced file changes. `posixpath.normpath`
+    (never `pathlib.Path.resolve()`, which touches the real
+    filesystem) is applied once, here, at the single shared
+    extraction point every caller already relies on for consistency
+    (per this function's own docstring), rather than patched
+    separately into each of `impacted()`, the drift gate's obligation
+    diff, and the unconditional existence check."""
+    return posixpath.normpath(path)
+
+
 def _resolve_one(entry, separator: str, split) -> tuple[str | None, str | None]:
     """Returns (path, qualifier). Tries the structured `path<sep>qualifier`
     shape first (SS3f); falls back to SS5.5.1's leading-token rule only
@@ -268,15 +287,18 @@ def _resolve_one(entry, separator: str, split) -> tuple[str | None, str | None]:
     This is the **single** extraction rule every caller (integrity checks,
     `impacted()`, the drift gate's own obligation diff) must share, per
     independent review's own finding that a second, divergent extraction
-    could produce a false positive on a purely cosmetic reference edit."""
+    could produce a false positive on a purely cosmetic reference edit.
+    The returned path is canonicalized (`_canonicalize_path`) so every
+    caller compares the same spelling Git itself reports, regardless of
+    how the reference was originally written."""
     if isinstance(entry, str) and separator in entry:
         path, _, qualifier = split(entry, separator)
         if path and qualifier:
-            return path, qualifier
+            return _canonicalize_path(path), qualifier
     if isinstance(entry, str):
         token = _leading_token(entry)
         if token:
-            return token, None
+            return _canonicalize_path(token), None
     return None, None
 
 

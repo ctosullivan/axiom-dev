@@ -131,6 +131,25 @@ shared extraction's (found by the same prompt-013 review round,
 commit `fa0e719`, with a real fixture that previously crashed this
 function directly).
 
+**The extracted path is canonicalized (`posixpath.normpath`) before
+being returned, for every entry shape** (finding, prompt 014): a
+repository-relative spelling such as `./pkg/mod.py:func` previously
+extracted literally, preserving the leading `./`. The unconditional
+existence check (A.5) resolves `./`-prefixed Git tree paths fine, so
+that reference was never reported as unresolved — but `impacted()`'s
+own path-change matching (rule 7, below) and the drift gate's
+obligation diff both compare the extracted path literally against
+`_diff_name_status`'s Git-reported path, which never carries a `./`
+prefix. The two silently never matched: a real, undisposed
+modification to the referenced file produced zero findings anywhere,
+for as long as the reference kept its original `./`-prefixed
+spelling. Found by native Codex review of this PR's own prompt-014
+corrective commit, with a real fixture confirming the bypass.
+Canonicalization is applied once, at this single shared extraction
+point (`_resolve_one`), never separately patched into each caller —
+`pathlib.Path.resolve()` is never used here, since that would touch
+the real filesystem rather than purely textually normalise a string.
+
 ### B — `related()`/`impacted()` (`api.py`)
 
 Per `planning/phase-02-knowledge-api-design.md` §3f/§4, implemented

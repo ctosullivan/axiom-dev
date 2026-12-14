@@ -412,6 +412,19 @@ class ExtractDependencyPathsTests(unittest.TestCase):
         native = {"implementation": [], "tests": [], "evidence": 1}
         self.assertEqual(extract_dependency_paths(native), [])
 
+    def test_leading_dot_slash_path_is_canonicalized(self):
+        """Found by native Codex review of this PR's own prompt-014
+        corrective commit: a repository-relative spelling such as
+        `./pkg/mod.py:func` previously extracted literally as
+        `./pkg/mod.py`, which never equality-matches `pkg/mod.py` as
+        Git itself reports it in a diff -- silently bypassing
+        `impacted()`'s own path-change matching for that claim,
+        regardless of how the referenced file changed."""
+        native = {"implementation": ["./pkg/mod.py:func"], "tests": [], "evidence": []}
+        deps = extract_dependency_paths(native)
+        self.assertEqual(len(deps), 1)
+        self.assertEqual(deps[0]["path"], "pkg/mod.py")
+
     def test_get_surfaces_unresolved_reference_diagnostic_not_a_crash(self):
         with tempfile.TemporaryDirectory() as d:
             repo = sup.make_repo(Path(d))
