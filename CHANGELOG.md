@@ -1722,3 +1722,31 @@ One new regression test added
 (`test_claim_with_project_dropped_at_head_is_not_silently_skipped`).
 Contract rule 11 updated. 284/284 tests pass. See the final report for
 CI status and the READY/NOT READY recommendation.
+
+## PR A corrective round: native Codex review of commit 0668b65, two findings (2026-12-14)
+
+Native Codex review requested against commit `0668b65` (the prompt-013
+corrective round); two findings, both confirmed real and fixed:
+
+- **`_ls_register_files` used `git ls-tree --name-only`'s default
+  (quoted) output.** A register file named `café.yaml` is emitted
+  quoted (`"caf\303\251.yaml"`), never matching the `.yaml` suffix
+  filter -- silently dropping it from every scan this function backs,
+  including the integrity checks and disposition discovery (it also
+  lists `knowledge/impact-dispositions/`). A real fixture reproduced
+  an invalid `compatibility_target: latest` on such a file going
+  entirely unreported. Fixed: `-z` (NUL-delimited, unquoted output),
+  matching the fix already applied to `_diff_name_status`.
+- **`detect_upstream_changes` inserted a non-string
+  `compatibility_target` into a `set`.** `check_source_revisions`
+  already correctly flags a non-string value (a YAML mapping or list)
+  as its own `source_revision` finding, but transition detection
+  subsequently tried to add a tuple containing that same unhashable
+  value, raising an uncaught `TypeError` and crashing the whole gate.
+  Fixed: a non-string `base_target`/`head_target` is excluded before
+  it reaches the `set`.
+
+Two new regression tests added
+(`test_non_ascii_register_filename_is_not_silently_dropped`,
+`test_non_string_compatibility_target_does_not_crash_transition_detection`).
+Contract rules 10/11 updated. 286/286 tests pass.

@@ -270,13 +270,31 @@ def _ls_register_files(repo_root: Path, revision: str, register_relative: str) -
     entry, no nested descent" convention exactly (a `-r` recursive
     listing, used here until this was checked directly against a real
     nested-directory repro, would silently over-match a file a
-    non-recursive load would never see)."""
-    result = _git(repo_root, "ls-tree", "--name-only", f"{revision}:{register_relative}")
+    non-recursive load would never see).
+
+    **`-z`: NUL-delimited, unquoted names** -- `git ls-tree`'s default
+    output applies the same pathname quoting (`core.quotePath`) as
+    `git diff`'s default output does (`_diff_name_status`'s own fix,
+    above): a non-ASCII filename such as `café.yaml` is emitted quoted
+    (`"caf\303\251.yaml"`), which never matches
+    `.endswith(REGISTER_FILE_SUFFIX)`, silently dropping that register
+    file from every scan this function backs -- every integrity check,
+    `resolve_register_relative_at_revision`'s own sibling concern, and
+    disposition discovery (`_load_dispositions_at_revision`, which
+    reuses this same function for `DISPOSITIONS_SUBDIR`). Found by
+    native Codex review of this PR's own prompt-013 corrective round
+    (commit `0668b65`), with a real `café.yaml` register-file fixture
+    returning zero findings for an otherwise-invalid
+    `compatibility_target: latest` entry."""
+    result = _git(repo_root, "ls-tree", "--name-only", "-z", f"{revision}:{register_relative}")
     if result.returncode != 0:
         return []
+    names = result.stdout.split("\0")
+    if names and names[-1] == "":
+        names.pop()
     return [
         f"{register_relative}/{name}"
-        for name in result.stdout.splitlines()
+        for name in names
         if name.endswith(REGISTER_FILE_SUFFIX)
     ]
 
@@ -410,7 +428,24 @@ def detect_upstream_changes(base_register: dict, head_register: dict) -> list[di
         project = head_upstream.get("project") or base_upstream.get("project")
         base_target = base_upstream.get("compatibility_target")
         head_target = head_upstream.get("compatibility_target")
-        if project and base_target and head_target and base_target != head_target:
+        # A non-string compatibility_target (e.g. a YAML mapping or
+        # list -- `check_source_revisions` (integrity.py) already flags
+        # this as its own `source_revision` finding) must be excluded
+        # here, before it ever reaches `transitions.add(...)`: a
+        # dict/list value is unhashable, and inserting a tuple
+        # containing one raised an uncaught TypeError, crashing the
+        # whole gate instead of leaving this one unresolvable
+        # transition for the integrity check alone to report. Found by
+        # native Codex review of this PR's own prompt-013 corrective
+        # round (commit `0668b65`), with a real fixture changing an
+        # existing claim's `compatibility_target` from a string to a
+        # mapping.
+        if (
+            project
+            and isinstance(base_target, str) and base_target
+            and isinstance(head_target, str) and head_target
+            and base_target != head_target
+        ):
             transitions.add((project, base_target, head_target))
 
     return [

@@ -615,6 +615,40 @@ class RegisterWideScanTests(DriftTestCase):
         report = self.run_drift()
         self.assertTrue(any(f.get("check") == "unresolved_reference" for f in report.integrity_findings))
 
+    def test_non_ascii_register_filename_is_not_silently_dropped(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit 0668b65): `_ls_register_files` used
+        `git ls-tree --name-only`'s default (quoted) output, so a
+        register file named `café.yaml` was emitted quoted
+        (`"caf\\303\\251.yaml"`), never matching
+        `.endswith(REGISTER_FILE_SUFFIX)` -- silently dropping it from
+        every scan this function backs, including the integrity checks
+        that should have caught its own invalid
+        `compatibility_target: latest`."""
+        sup.write_claim(self.repo, "LK-D-053", filename="café", compatibility_target="latest")
+        report = self.run_drift()
+        self.assertTrue(any(f.get("check") == "source_revision" and f.get("claim_id") == "LK-D-053" for f in report.integrity_findings), report.integrity_findings)
+
+    def test_non_string_compatibility_target_does_not_crash_transition_detection(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit 0668b65): a claim whose `compatibility_target`
+        changes from a string to a YAML mapping is correctly flagged
+        by `check_source_revisions`, but `detect_upstream_changes`
+        subsequently tried to insert the unhashable mapping into a
+        `set`, raising an uncaught TypeError and crashing the whole
+        gate instead of leaving this one unresolvable transition to
+        the integrity check alone."""
+        sup.write_claim(self.repo, "LK-D-054", compatibility_target="1.0")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        path = self.repo / sup.DEFAULT_REGISTER_RELATIVE / "LK-D-054.yaml"
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw["upstream"]["compatibility_target"] = {"bad": "target"}
+        path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "corrupt compatibility_target")
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")  # must not raise
+        self.assertTrue(any(f.get("check") == "source_revision" and f.get("claim_id") == "LK-D-054" for f in report.integrity_findings), report.integrity_findings)
+
 
 class MergeBaseAndNonFastForwardTests(DriftTestCase):
     def test_divergent_base_branch_excluded_from_candidate(self):

@@ -146,9 +146,20 @@ without redesign:
    silently letting a real change through with no finding at all.
 10. **Historical register snapshots** at `merge_base` and
     `candidate_head` are read via revision-aware `git show`/`git
-    ls-tree` (`load_register_index_at_revision`), never the working
+    ls-tree -z` (`load_register_index_at_revision`), never the working
     tree — for every one of checks A.1–A.5 and the obligation diff
-    (rule 13). **Found inaccurate by this PR's own independent review
+    (rule 13). **The `-z` is load-bearing**: `git ls-tree --name-only`'s
+    default output applies the same pathname quoting
+    (`core.quotePath`) as `git diff`'s default output (rule 9's own
+    fix) — a non-ASCII register filename (`café.yaml`) is emitted
+    quoted, never matching the `.yaml` suffix filter, silently
+    dropping that file from every scan `_ls_register_files` backs,
+    including disposition discovery (it also lists
+    `knowledge/impact-dispositions/`). Found by native Codex review of
+    this PR's own prompt-013 corrective round (commit `0668b65`), with
+    a real `café.yaml` fixture whose own invalid
+    `compatibility_target: latest` went entirely unreported. **Found
+    inaccurate by this PR's own independent review
     before this clause was corrected**: an earlier version read the
     working tree directly for `candidate_head`'s own side of these
     checks, which a direct repro showed could misattribute a finding
@@ -187,7 +198,17 @@ without redesign:
     an observed transition — both the "not yet re-pinned" and the
     "already re-pinned" case, **regardless of scope-manifest state** —
     into its own obligation check; and the base-vs-head obligation
-    diff (rule 13 below).
+    diff (rule 13 below). **`detect_upstream_changes` only ever
+    collects a transition between two string `compatibility_target`
+    values** — a non-string value (a YAML mapping or list, which
+    check A.3 already reports as its own `source_revision` finding) is
+    excluded before it ever reaches the transitions `set`, since
+    inserting a tuple containing an unhashable value raised an
+    uncaught `TypeError`, crashing the whole gate instead of leaving
+    this one unresolvable transition to check A.3 alone. Found by
+    native Codex review of this PR's own prompt-013 corrective round
+    (commit `0668b65`), with a real fixture changing an existing
+    claim's `compatibility_target` from a string to a mapping.
 
     **Rule 11's `compatibility_target` check is deliberately stricter
     than, and not routed through, `impacted()`'s own two-case rule**:
