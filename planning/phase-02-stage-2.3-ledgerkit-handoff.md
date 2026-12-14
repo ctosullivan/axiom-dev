@@ -50,7 +50,9 @@ dependency Stage 2.2 established and Stage 2.3's own plan
 Before adding any new CI wiring, run `check-drift` by hand against
 Ledgerkit's real register at its current `main`, with
 `--base-ref`/`--candidate-head` both set to the same current `HEAD`
-(a trivial, empty-diff comparison), to confirm:
+(a trivial, empty-diff comparison; the default `--mode pull-request`
+is correct for this check — there is nothing push-specific being
+validated here), to confirm:
 
 - Zero duplicate IDs, zero malformed records, zero missing/`"latest"`
   source revisions — consistent with this round's own 49-entry
@@ -89,6 +91,22 @@ section at PR B's own start time, not from memory, since §8.3 may have
 been further corrected during PR A's own review cycle. Do not touch
 the existing 5-leg Python test matrix.
 
+**`--mode` is required, and differs by trigger (AC47, resolved in PR A
+via an explicit CLI flag — not a remaining gap to design around here):**
+- The `pull_request`-triggered invocation passes `--mode pull-request`
+  (or omits `--mode`; it is the default) with `--base-ref` the PR's
+  base branch and `--candidate-head` the PR's head — the merge-base
+  comparison §8.3 already specifies.
+- A **separate**, `push`-triggered invocation (if Ledgerkit's own CI
+  also runs `register-drift` on pushes to `main`, which §8.3 should be
+  re-read to confirm at PR B's own start time) passes `--mode push`
+  with `--base-ref` the push event's own `before` SHA and
+  `--candidate-head` its `after` SHA — this is the one invocation
+  `check-drift` will reject closed on a non-fast-forward update
+  (a force-push), per AC47. `check-drift` itself cannot tell which
+  GitHub event invoked it; the workflow's own job/trigger structure is
+  what must pass the correct `--mode`.
+
 ## 5. Positive and negative acceptance scenarios
 
 On a **disposable branch**, never real `main`:
@@ -104,6 +122,12 @@ On a **disposable branch**, never real `main`:
   fixtures).
 - A real, legitimate edit to an unrelated file (e.g. a `README.md`
   typo fix) → confirm `register-drift` passes.
+- If a `push`-triggered `register-drift` invocation is added (§4,
+  above): seed a real non-fast-forward update (force-push a rewritten
+  history on the disposable branch itself, never on `main`) → confirm
+  `--mode push` rejects it closed (exit `2`), and that an ordinary
+  fast-forward push on the same disposable branch still evaluates
+  normally.
 - Revert every seeded fixture before merging anything from this
   disposable branch into real `main` — the branch itself may be
   deleted afterward; its only purpose is this demonstration.
@@ -121,7 +145,12 @@ Ledgerkit source file outside `dev-docs/tools/axiom_knowledge/` and
 - `dev-docs/compat-register/README.md`: add the brief usage note for
   `check-drift` and the `knowledge/impact-dispositions/` sidecar
   convention, per §8.3's own instruction — a short addition, not a new
-  standalone document.
+  standalone document. Include the `obligation` field each
+  `acknowledged_paths` entry requires (`modified`/`deleted`/`renamed`/
+  `removed_dependency`, defaulting to `modified` if omitted) and the
+  `renamed_to` field a `renamed` entry additionally requires —
+  `contracts/axiom-knowledge-register-integrity.md` clause 12 is the
+  authoritative reference; copy its wording rather than re-deriving it.
 - Ledgerkit's own `CONTEXT.md`/equivalent session-continuity record,
   if one exists at PR B's own time: note the pin bump and new CI job.
 

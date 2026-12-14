@@ -175,3 +175,19 @@ Implementation PR A itself requires its own independent review and
 Codex clearance before any merge decision, and merging it still
 requires a **separate** explicit owner approval, not granted by this
 authorisation to commence it.
+
+**Update (2026-12-14): Implementation PR A is open**
+([PR #12](https://github.com/ctosullivan/axiom-dev/pull/12)) and has
+been through independent review (Level 2, fresh-context, same
+operator), three bounded native-Codex corrective rounds (the
+`AGENTS.md` §14 default), and one further bounded corrective cycle
+(`planning/prompts/013-...md`) addressing five findings from a
+separate independent assessment of commit `9a10cd3` — all confirmed
+and fixed with regression tests; see `CHANGELOG.md` for the itemised
+history. CI is green and 283/283 tests pass as of this round's own
+head. **PR #12 is still open, not merged** — stopped at "independently
+reviewed and ready for an owner merge decision" per prompt 013's own
+stop condition, same as prompt 012's. Stage 2.3 remains In progress,
+not Completed; the Ledgerkit PR B handoff
+(`planning/phase-02-stage-2.3-ledgerkit-handoff.md`) remains prepared,
+not executed.

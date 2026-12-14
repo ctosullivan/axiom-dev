@@ -76,6 +76,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check_drift_parser.add_argument("--base-ref", required=True)
     check_drift_parser.add_argument("--candidate-head", required=True)
+    check_drift_parser.add_argument(
+        "--mode",
+        choices=["pull-request", "push"],
+        default="pull-request",
+        help="'pull-request' (default): compare merge-base against candidate-head. "
+        "'push': compare the actual before/after revisions and reject a "
+        "non-fast-forward update closed (AC47).",
+    )
 
     return parser
 
@@ -89,7 +97,7 @@ def _handle_check_drift(args) -> int:
     to `main`'s generic `AxiomKnowledgeError` handler, which would
     collapse every one of these into the wrong code (1)."""
     try:
-        report = drift.run_check_drift(args.repo_root, args.base_ref, args.candidate_head)
+        report = drift.run_check_drift(args.repo_root, args.base_ref, args.candidate_head, mode=args.mode)
     except drift.RevisionError as exc:
         _print_error(exc)
         return 2

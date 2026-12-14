@@ -4,4 +4,5 @@ required_sections: [Scope, Contract, Non-goals / disclosed limitations, Traceabi
 authoritative_sources: [planning/phase-02-stage-2.3-implementation-plan.md, planning/phase-02-knowledge-api-design.md, AGENTS.md]
 acceptance_criteria:
   - every behaviour below is phrased so a test can assert it directly
-  - the push-vs-pull-request non-fast-forward gap is disclosed as an open question, not silently resolved either way
+  - push-vs-pull-request non-fast-forward rejection (AC47) is satisfied end-to-end via an explicit --mode flag, not merely a tested-but-unwired primitive
+  - remaining non-goals are disclosed explicitly, not silently resolved either way

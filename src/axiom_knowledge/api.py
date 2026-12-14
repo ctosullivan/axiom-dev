@@ -301,14 +301,21 @@ def _impacted_for_path_change(index, change: dict) -> list[dict]:
                 reason = f"source renamed to {path}"
             else:  # modified
                 reason = f"referenced {dep['field']} entry's source was modified"
-            reports.append(
-                {
-                    "claim_id": claim_id,
-                    "possible_impact": True,
-                    "reference": {"field": dep["field"], "value": dep["value"]},
-                    "reason": reason,
-                }
-            )
+            report = {
+                "claim_id": claim_id,
+                "possible_impact": True,
+                "reference": {"field": dep["field"], "value": dep["value"]},
+                "reason": reason,
+                # Additive fields, never read by get()/find()'s own
+                # consumers: `check-drift` (drift.py) uses these to bind
+                # a disposition to the specific obligation type a change
+                # actually is, including a rename's own destination
+                # identity -- finding B, prompt 013.
+                "change_type": change_type,
+            }
+            if change_type == "renamed":
+                report["renamed_to"] = path
+            reports.append(report)
             break  # one report per claim per change record is enough
     return reports
 

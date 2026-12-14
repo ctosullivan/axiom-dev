@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, "tests")
 import axiom_knowledge_support as sup  # noqa: E402
 
@@ -167,6 +169,62 @@ class UpstreamBumpTests(DriftTestCase):
             report.obligation_findings,
         )
 
+    def test_unmoved_claim_not_double_flagged_under_ambiguous_project_wide_divergence(self):
+        """Finding E, prompt 013's own exact fixture: claim A (1.0->2.0)
+        and claim B (1.0->3.0) diverge from the SAME base value; claim C
+        stays unchanged at 1.0. Per-claim scoping (Codex round 3) already
+        correctly resolves A and B against their own specific
+        transitions, but previously still raised TWO separate,
+        contradictory "not yet re-pinned" findings against the unmoved
+        claim C (once per divergent transition) -- an impossible
+        disposition requirement, since C cannot satisfy both at once.
+        C must instead receive exactly one upstream_transition_conflict
+        finding naming both observed targets, and A/B must each still
+        receive their own unambiguous, individually dispositionable
+        upstream_bump finding."""
+        sup.write_claim(self.repo, "LK-D-009", implementation=[], tests=[], compatibility_target="1.0")
+        sup.write_claim(self.repo, "LK-D-010", implementation=[], tests=[], compatibility_target="1.0")
+        sup.write_claim(self.repo, "LK-D-011", implementation=[], tests=[], compatibility_target="1.0")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_claim(self.repo, "LK-D-009", implementation=[], tests=[], compatibility_target="2.0", commit=True)
+        sup.write_claim(self.repo, "LK-D-010", implementation=[], tests=[], compatibility_target="3.0", commit=True)
+        # LK-D-011 untouched -- stays at 1.0.
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+
+        a_findings = [f for f in report.obligation_findings if f.get("claim_id") == "LK-D-009"]
+        b_findings = [f for f in report.obligation_findings if f.get("claim_id") == "LK-D-010"]
+        c_findings = [f for f in report.obligation_findings if f.get("claim_id") == "LK-D-011"]
+
+        self.assertEqual(len(a_findings), 1, a_findings)
+        self.assertEqual(a_findings[0]["check"], "upstream_bump")
+        self.assertEqual(len(b_findings), 1, b_findings)
+        self.assertEqual(b_findings[0]["check"], "upstream_bump")
+
+        self.assertEqual(len(c_findings), 1, c_findings)  # not two contradictory findings
+        self.assertEqual(c_findings[0]["check"], "upstream_transition_conflict")
+        self.assertEqual(sorted(c_findings[0]["observed_targets"]), ["2.0", "3.0"])
+
+    def test_ambiguous_claim_still_clearable_by_an_explicit_waiver(self):
+        """The conflict itself is still an ordinary, dispositionable
+        obligation -- not a permanently un-clearable fail state. An
+        owner who has actually reviewed the ambiguity can still waive
+        it, bound to the SPECIFIC (base, head) pair they reviewed, via
+        the ordinary acknowledged_upstream_transition mechanism."""
+        sup.write_claim(self.repo, "LK-D-012", implementation=[], tests=[], compatibility_target="1.0")
+        sup.write_claim(self.repo, "LK-D-013", implementation=[], tests=[], compatibility_target="1.0")
+        sup.write_claim(self.repo, "LK-D-014", implementation=[], tests=[], compatibility_target="1.0")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_claim(self.repo, "LK-D-012", implementation=[], tests=[], compatibility_target="2.0", commit=True)
+        sup.write_claim(self.repo, "LK-D-013", implementation=[], tests=[], compatibility_target="3.0", commit=True)
+        sup.write_disposition(
+            self.repo, "LK-D-014", disposition="waived",
+            acknowledged_upstream_transition={"from": "1.0", "to": "2.0"},
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        c_findings = [f for f in report.obligation_findings if f.get("claim_id") == "LK-D-014"]
+        self.assertEqual(c_findings, [])
+        self.assertTrue(any(w.get("claim_id") == "LK-D-014" for w in report.applied_waivers))
+
 
 class WaiverAndMalformedDispositionTests(DriftTestCase):
     def test_explicit_waiver_passes_visibly(self):
@@ -256,6 +314,251 @@ class WaiverAndMalformedDispositionTests(DriftTestCase):
             drift.run_check_drift(str(self.repo), "not-a-real-revision", "HEAD")
 
 
+class DispositionSchemaIntegrityTests(DriftTestCase):
+    """Finding D, prompt 013: deterministic validation of a disposition
+    sidecar's own shape, reported as an actionable `malformed_disposition`/
+    `duplicate_disposition` finding rather than crashing, silently
+    disappearing or silently overwriting another sidecar."""
+
+    def test_wrong_enclosing_field_type_does_not_crash(self):
+        """The prompt's own example: acknowledged_paths: 42 -- `42 or []`
+        evaluates to 42 (truthy), so iterating it directly raised an
+        uncaught TypeError rather than being reported."""
+        sup.write_claim(self.repo, "LK-D-050", implementation=["pkg/x.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/x.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        _commit_file(self.repo, "pkg/x.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        directory = self.repo / "knowledge" / "impact-dispositions"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "LK-D-050.yaml").write_text(
+            "claim_id: LK-D-050\ndisposition: acknowledged\nreviewed_by: someone\n"
+            "reviewed_date: 2026-12-14\nacknowledged_paths: 42\n",
+            encoding="utf-8",
+        )
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "add disposition with wrong-typed field")
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")  # must not raise
+        self.assertTrue(any(f.get("check") == "malformed_disposition" and f.get("claim_id") == "LK-D-050" for f in report.obligation_findings))
+
+    def test_duplicate_disposition_identity_rejects_both(self):
+        """Two sidecars with different filenames both declaring the same
+        claim_id -- picking either one silently discards the other's own
+        review. Both must be rejected, never one silently chosen."""
+        sup.write_claim(self.repo, "LK-D-051", implementation=["pkg/y.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/y.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/y.py")
+        _commit_file(self.repo, "pkg/y.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        after_blob = sup.git_blob(self.repo, head, "pkg/y.py")
+        directory = self.repo / "knowledge" / "impact-dispositions"
+        directory.mkdir(parents=True, exist_ok=True)
+        for filename in ("LK-D-051.yaml", "LK-D-051-duplicate.yaml"):
+            (directory / filename).write_text(
+                yaml.safe_dump({
+                    "claim_id": "LK-D-051", "disposition": "acknowledged",
+                    "reviewed_by": "someone", "reviewed_date": "2026-12-14",
+                    "acknowledged_paths": [{"path": "pkg/y.py", "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob}],
+                }),
+                encoding="utf-8",
+            )
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "add two dispositions for the same claim_id")
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("check") == "duplicate_disposition" and f.get("claim_id") == "LK-D-051" for f in report.obligation_findings))
+        # Neither copy is trusted to clear the real, underlying finding.
+        self.assertTrue(any(f.get("claim_id") == "LK-D-051" and f.get("check") != "duplicate_disposition" for f in report.obligation_findings))
+
+    def test_filename_claim_id_mismatch_rejected(self):
+        """A sidecar named LK-D-052.yaml whose own claim_id field names a
+        DIFFERENT claim must not silently bind to that other claim."""
+        sup.write_claim(self.repo, "LK-D-052", implementation=["pkg/z.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/z.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/z.py")
+        _commit_file(self.repo, "pkg/z.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        after_blob = sup.git_blob(self.repo, head, "pkg/z.py")
+        directory = self.repo / "knowledge" / "impact-dispositions"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "LK-D-052.yaml").write_text(
+            yaml.safe_dump({
+                "claim_id": "LK-D-999-wrong", "disposition": "acknowledged",
+                "reviewed_by": "someone", "reviewed_date": "2026-12-14",
+                "acknowledged_paths": [{"path": "pkg/z.py", "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob}],
+            }),
+            encoding="utf-8",
+        )
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "add mismatched disposition")
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("check") == "malformed_disposition" and "LK-D-052" in str(f.get("path", "")) for f in report.obligation_findings))
+        # LK-D-052's own real finding is still unresolved -- not
+        # silently cleared by a sidecar that was never actually its own.
+        self.assertTrue(any(f.get("claim_id") == "LK-D-052" and f.get("check") != "malformed_disposition" for f in report.obligation_findings))
+
+
+class ObligationTypeBindingTests(DriftTestCase):
+    """Finding B, prompt 013: a disposition's `acknowledged_paths` entry
+    must name the specific obligation type it was reviewed against
+    (`modified`/`deleted`/`renamed`/`removed_dependency`); an
+    acknowledgement of one must not silently clear a materially
+    different one on the same path."""
+
+    def test_deletion_acknowledged_with_correct_obligation_passes(self):
+        sup.write_claim(self.repo, "LK-D-060", implementation=["pkg/gone.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/gone.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/gone.py")
+        _delete_file(self.repo, "pkg/gone.py")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_disposition(
+            self.repo, "LK-D-060",
+            acknowledged_paths=[{
+                "path": "pkg/gone.py", "obligation": "deleted",
+                "reviewed_before_blob": before_blob, "reviewed_after_blob": "absent",
+            }],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertEqual([f for f in report.obligation_findings if f.get("claim_id") == "LK-D-060"], [])
+
+    def test_modification_acknowledgement_does_not_cover_a_later_deletion(self):
+        """A disposition that genuinely acknowledged an earlier content
+        MODIFICATION of this path must not also clear the path's own
+        later DELETION just because an old-style entry (no obligation
+        field, defaulting to "modified") happens to share the same
+        `path` key -- obligation defaults to "modified", which does not
+        equal "deleted"."""
+        sup.write_claim(self.repo, "LK-D-061", implementation=["pkg/gone2.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/gone2.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/gone2.py")
+        _delete_file(self.repo, "pkg/gone2.py")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_disposition(
+            self.repo, "LK-D-061",
+            # No "obligation" field -- defaults to "modified", not "deleted".
+            acknowledged_paths=[{"path": "pkg/gone2.py", "reviewed_before_blob": before_blob, "reviewed_after_blob": "absent"}],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("claim_id") == "LK-D-061" for f in report.obligation_findings))
+
+    def test_rename_acknowledged_with_correct_destination_passes(self):
+        sup.write_claim(self.repo, "LK-D-062", implementation=["pkg/old_name.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/old_name.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/old_name.py")
+        sup.run_git(self.repo, "mv", "pkg/old_name.py", "pkg/new_name.py")
+        sup.run_git(self.repo, "commit", "-q", "-m", "rename")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        after_blob = sup.git_blob(self.repo, head, "pkg/new_name.py")
+        sup.write_disposition(
+            self.repo, "LK-D-062",
+            acknowledged_paths=[{
+                "path": "pkg/old_name.py", "obligation": "renamed", "renamed_to": "pkg/new_name.py",
+                "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob,
+            }],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertEqual([f for f in report.obligation_findings if f.get("claim_id") == "LK-D-062"], [])
+
+    def test_rename_acknowledgement_does_not_cover_an_actual_deletion(self):
+        """A disposition bound to "renamed to pkg/new_name.py" must not
+        also clear a DIFFERENT, later commit range where the same path
+        was simply deleted outright -- obligation type AND destination
+        identity must both match."""
+        sup.write_claim(self.repo, "LK-D-063", implementation=["pkg/maybe_renamed.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/maybe_renamed.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/maybe_renamed.py")
+        _delete_file(self.repo, "pkg/maybe_renamed.py")  # plain deletion, not a rename
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_disposition(
+            self.repo, "LK-D-063",
+            acknowledged_paths=[{
+                "path": "pkg/maybe_renamed.py", "obligation": "renamed", "renamed_to": "pkg/somewhere_else.py",
+                "reviewed_before_blob": before_blob, "reviewed_after_blob": "irrelevant",
+            }],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("claim_id") == "LK-D-063" for f in report.obligation_findings))
+
+    def test_removed_dependency_requires_its_own_obligation_type(self):
+        """AC42's own shape (content unchanged, reference removed) --
+        a disposition entry that defaults to "modified" (no explicit
+        obligation) must not clear a removed_dependency finding purely
+        because the path+before/after-blob happens to coincide (here:
+        content genuinely unchanged, so before == after for BOTH an
+        ordinary unmodified read and a stale leftover disposition)."""
+        sup.write_claim(self.repo, "LK-D-064", implementation=["pkg/dep3.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/dep3.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        blob = sup.git_blob(self.repo, base, "pkg/dep3.py")
+        sup.write_claim(self.repo, "LK-D-064", implementation=[], tests=[], commit=True)  # reference removed only
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_disposition(
+            self.repo, "LK-D-064",
+            # No "obligation" field -- defaults to "modified".
+            acknowledged_paths=[{"path": "pkg/dep3.py", "reviewed_before_blob": blob, "reviewed_after_blob": blob}],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("claim_id") == "LK-D-064" and f.get("check") == "removed_dependency" for f in report.obligation_findings))
+
+    def test_removed_dependency_acknowledged_with_correct_obligation_passes(self):
+        sup.write_claim(self.repo, "LK-D-065", implementation=["pkg/dep4.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/dep4.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        blob = sup.git_blob(self.repo, base, "pkg/dep4.py")
+        sup.write_claim(self.repo, "LK-D-065", implementation=[], tests=[], commit=True)
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_disposition(
+            self.repo, "LK-D-065",
+            acknowledged_paths=[{
+                "path": "pkg/dep4.py", "obligation": "removed_dependency",
+                "reviewed_before_blob": blob, "reviewed_after_blob": blob,
+            }],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertEqual([f for f in report.obligation_findings if f.get("claim_id") == "LK-D-065"], [])
+
+    def test_invalid_obligation_value_is_malformed(self):
+        sup.write_claim(self.repo, "LK-D-066", implementation=["pkg/dep5.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/dep5.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/dep5.py")
+        _commit_file(self.repo, "pkg/dep5.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        after_blob = sup.git_blob(self.repo, head, "pkg/dep5.py")
+        sup.write_disposition(
+            self.repo, "LK-D-066",
+            acknowledged_paths=[{
+                "path": "pkg/dep5.py", "obligation": "not-a-real-obligation",
+                "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob,
+            }],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("check") == "malformed_disposition" and f.get("claim_id") == "LK-D-066" for f in report.obligation_findings))
+
+    def test_renamed_obligation_missing_renamed_to_is_malformed(self):
+        sup.write_claim(self.repo, "LK-D-067", implementation=["pkg/dep6.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/dep6.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        before_blob = sup.git_blob(self.repo, base, "pkg/dep6.py")
+        _commit_file(self.repo, "pkg/dep6.py", "def func(): return 1\n")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        after_blob = sup.git_blob(self.repo, head, "pkg/dep6.py")
+        sup.write_disposition(
+            self.repo, "LK-D-067",
+            acknowledged_paths=[{
+                "path": "pkg/dep6.py", "obligation": "renamed",
+                "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob,
+            }],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("check") == "malformed_disposition" and f.get("claim_id") == "LK-D-067" for f in report.obligation_findings))
+
+
 class RegisterWideScanTests(DriftTestCase):
     def test_malformed_record_caught_without_valid_claim_impacted(self):
         """AC34."""
@@ -327,10 +630,10 @@ class MergeBaseAndNonFastForwardTests(DriftTestCase):
         """AC47's own detection primitive, tested directly: `old_head`
         is the SHA a previous run last validated; the branch is then
         force-pushed (history rewritten from an earlier point), so
-        `old_head` is no longer an ancestor of the new head. **Not**
-        wired into `resolve_revisions`'s default path -- see that
-        function's own docstring for why this is disclosed as an open
-        question rather than silently enforced or silently dropped."""
+        `old_head` is no longer an ancestor of the new head. Wired into
+        `resolve_revisions`'s `--mode push` path as of finding A,
+        prompt 013 -- see `PushModeTests`, below, for the end-to-end
+        demonstration through the actual CLI."""
         sup.write_claim(self.repo, "LK-D-017", implementation=["pkg/mod.py:func"], tests=[])
         before_push = sup.git_rev_parse(self.repo, "HEAD")
         _commit_file(self.repo, "pkg/a.py", "# a\n")
@@ -343,6 +646,76 @@ class MergeBaseAndNonFastForwardTests(DriftTestCase):
         # An ordinary, non-rewritten (fast-forward) push: `before_push`
         # genuinely is an ancestor of its own later, linear descendant.
         self.assertTrue(drift._is_ancestor(self.repo, before_push, rewritten_head))
+
+
+class PushModeTests(DriftTestCase):
+    """Finding A, prompt 013: AC47 end-to-end, through the actual CLI
+    entry point (`cli.main`), not only the underlying `_is_ancestor`
+    primitive -- a real fast-forward push passes and correctly detects
+    its own content change; a real non-fast-forward (force-pushed)
+    update is rejected closed; an ordinary divergent PR is unaffected,
+    since it uses `--mode pull-request` (the default), never `push`."""
+
+    def test_pull_request_mode_is_the_default_and_unaffected_by_a_divergent_base(self):
+        """The ordinary AC37 scenario (the PR's own base branch legitimately
+        advances past the fork point) must still pass under the CLI's
+        default mode -- `--mode` is never required for an ordinary PR."""
+        sup.write_claim(self.repo, "LK-D-043", implementation=[], tests=[])
+        fork_point = sup.git_rev_parse(self.repo, "HEAD")
+        sup.run_git(self.repo, "checkout", "-q", "-b", "feature")
+        _commit_file(self.repo, "pkg/feature_only.py", "# feature\n")
+        feature_head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.run_git(self.repo, "checkout", "-q", self.main_branch)
+        _commit_file(self.repo, "pkg/base_only.py", "# base-only, lands after the fork\n")
+        base_head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.run_git(self.repo, "checkout", "-q", "feature")
+
+        code = cli.main([
+            "--repo-root", str(self.repo), "check-drift",
+            "--base-ref", base_head, "--candidate-head", feature_head,
+        ])
+        self.assertEqual(code, 0)
+
+    def test_push_mode_fast_forward_passes_and_detects_its_own_change(self):
+        sup.write_claim(self.repo, "LK-D-044", implementation=["pkg/pushed.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/pushed.py", "def func(): pass\n")
+        before = sup.git_rev_parse(self.repo, "HEAD")
+        _commit_file(self.repo, "pkg/pushed.py", "def func(): return 1\n")  # fast-forward, linear
+        after = sup.git_rev_parse(self.repo, "HEAD")
+
+        code = cli.main([
+            "--repo-root", str(self.repo), "check-drift",
+            "--base-ref", before, "--candidate-head", after, "--mode", "push",
+        ])
+        self.assertEqual(code, 1)  # a real finding: the referenced source changed, no disposition
+
+    def test_push_mode_non_fast_forward_rejected_closed(self):
+        sup.write_claim(self.repo, "LK-D-045", implementation=[], tests=[])
+        before_push = sup.git_rev_parse(self.repo, "HEAD")
+        _commit_file(self.repo, "pkg/a.py", "# a\n")
+        old_head = sup.git_rev_parse(self.repo, "HEAD")  # what a previous push last validated
+        sup.run_git(self.repo, "reset", "-q", "--hard", before_push)
+        _commit_file(self.repo, "pkg/b.py", "# b, a force-push rewrites history from before old_head\n")
+        rewritten_head = sup.git_rev_parse(self.repo, "HEAD")
+
+        code = cli.main([
+            "--repo-root", str(self.repo), "check-drift",
+            "--base-ref", old_head, "--candidate-head", rewritten_head, "--mode", "push",
+        ])
+        self.assertEqual(code, 2)  # rejected closed, never silently evaluated as changes == []
+
+    def test_push_mode_unresolvable_before_revision_fails_closed(self):
+        """`old_head` (the SHA a previous run validated) has itself been
+        garbage-collected or otherwise no longer resolves: a push mode
+        invocation must still fail closed (exit 2), not silently treat
+        a vanished revision as equivalent to an ordinary fast-forward."""
+        sup.write_claim(self.repo, "LK-D-046", implementation=[], tests=[])
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        code = cli.main([
+            "--repo-root", str(self.repo), "check-drift",
+            "--base-ref", "0" * 40, "--candidate-head", head, "--mode", "push",
+        ])
+        self.assertEqual(code, 2)
 
 
 class SquashRebaseTests(DriftTestCase):
@@ -597,10 +970,16 @@ class CandidateHeadIsRevisionAwareTests(DriftTestCase):
             drift.run_check_drift(str(self.repo), base, head)
 
     def test_untracked_disposition_does_not_silently_pass(self):
-        """Codex finding, PR #12 commit 4bf81dc: an untracked (never
-        committed) disposition sidecar must not be able to clear a
-        finding -- it is not part of candidate_head's own committed
-        state."""
+        """An untracked (never committed) disposition sidecar must not
+        be able to clear a finding -- it is not part of candidate_head's
+        own committed state. Dispositions are read via a revision-aware
+        `git show`/`git ls-tree` (finding C, prompt 013), so an
+        uncommitted sidecar is simply absent from the gate's view
+        entirely, rather than tripping a separate working-tree-dirty
+        special case (the original Codex finding, PR #12 commit
+        4bf81dc, under the prior filesystem-read implementation): the
+        underlying change is still flagged, exactly as if no
+        disposition existed at all."""
         sup.write_claim(self.repo, "LK-D-037", implementation=["pkg/dirty2.py:func"], tests=[])
         _commit_file(self.repo, "pkg/dirty2.py", "def func(): pass\n")
         base = sup.git_rev_parse(self.repo, "HEAD")
@@ -613,8 +992,43 @@ class CandidateHeadIsRevisionAwareTests(DriftTestCase):
             acknowledged_paths=[{"path": "pkg/dirty2.py", "reviewed_before_blob": before_blob, "reviewed_after_blob": after_blob}],
             commit=False,
         )
+        report = drift.run_check_drift(str(self.repo), base, head)
+        self.assertTrue(any(f.get("claim_id") == "LK-D-037" for f in report.obligation_findings))
+
+    def test_gitignored_scope_manifest_is_detected_as_dirty(self):
+        """Finding C, prompt 013: `git status --porcelain`'s own default
+        silently excludes a path this repository's `.gitignore` matches
+        -- an untracked, ignored scope manifest is fully visible to
+        `api.impacted()`'s own direct filesystem read even though the
+        old dirty-tree guard (no `--ignored`) would have missed it
+        entirely. Must fail closed, not silently evaluate with (or
+        without) this invisible-to-git-status input."""
+        sup.write_claim(self.repo, "LK-D-070", implementation=[], tests=[], compatibility_target="1.52.3")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_claim(self.repo, "LK-D-070", implementation=[], tests=[], compatibility_target="1.52.4", commit=True)
+        (self.repo / ".gitignore").write_text("knowledge/scope-manifests/\n", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "ignore scope manifests")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        sup.write_scope_manifest(self.repo, "LK-D-070", source_pin="1.52.3", tracked=False)
         with self.assertRaises(drift.RevisionError):
             drift.run_check_drift(str(self.repo), base, head)
+
+    def test_unrelated_ignored_files_elsewhere_do_not_false_positive(self):
+        """The `--ignored` scan is scoped to the register directory and
+        knowledge/scope-manifests/ only -- an ordinary, unrelated
+        ignored build artifact elsewhere in the repository
+        (__pycache__/) must not make this guard spuriously fail closed."""
+        sup.write_claim(self.repo, "LK-D-071", implementation=[], tests=[])
+        (self.repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "ignore pycache")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        pycache = self.repo / "pkg" / "__pycache__"
+        pycache.mkdir(parents=True, exist_ok=True)
+        (pycache / "mod.cpython-311.pyc").write_bytes(b"\x00\x01")
+        report = drift.run_check_drift(str(self.repo), self.base, head)
+        self.assertFalse(report.has_findings)
 
     def test_axiom_local_event_log_is_not_treated_as_dirty(self):
         """The dirty-tree guard must not false-positive on the

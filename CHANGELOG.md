@@ -1605,3 +1605,90 @@ check plus a full `run_check_drift` check for the quoting fix).
 Contract clauses 5 and 9 updated to match. 264/264 tests pass, CI
 green on the pushed commit. No further Codex review requested this
 round, per the three-round bound -- see the final report.
+
+## PR A corrective round: independent assessment of commit 9a10cd3, five findings (prompt 013) (2026-12-14)
+
+**One additional bounded corrective cycle, authorised beyond the
+three-round `AGENTS.md` SS14 default** after an independent assessment
+of commit `9a10cd3` (merge readiness 8/10) identified five further
+findings. All five reproduced and fixed, each with new regression
+fixtures demonstrating both the defect and the corrected behaviour.
+
+- **Finding A -- AC47 (non-fast-forward push rejection) was a tested
+  primitive (`_is_ancestor`), never wired into any code path.** Added
+  an explicit `--mode pull-request`/`--mode push` CLI flag
+  (`resolve_revisions`/`run_check_drift` both take `mode`); `push`
+  compares the actual before/after revisions and rejects closed unless
+  `base_ref` is a real ancestor of `candidate_head`; `pull-request`
+  (default) is the pre-existing merge-base behaviour, unaffected.
+  Demonstrated through the actual `cli.main()` entry point, not only
+  the underlying primitive: an ordinary divergent PR still passes
+  under the default mode, a fast-forward push passes under `--mode
+  push` and still detects its own content change, and a force-pushed
+  (non-fast-forward) update is rejected closed (exit 2).
+- **Finding B -- a disposition's `acknowledged_paths` entry bound only
+  to `(path, before_blob, after_blob)`, with no obligation type.** A
+  disposition genuinely reviewing an ordinary content modification
+  could, by blob-hash coincidence (most directly: AC42/AC46's own
+  "reference removed, dependency content unchanged" shape), silently
+  also clear a *dependency removal* finding on the same path that no
+  one ever reviewed as a removal; a rename's own obligation reduced to
+  exactly a plain deletion's shape, with no way to assert what it was
+  actually renamed *to*. Fixed: each entry now carries an `obligation`
+  (`modified`/`deleted`/`renamed`/`removed_dependency`, defaulting to
+  `modified` for backward compatibility with every disposition written
+  before this field existed) that must match the finding's own actual
+  type; a `renamed` entry additionally carries `renamed_to`, checked
+  against the real observed destination, with the "after" blob read
+  from that destination rather than the vanished old path.
+- **Finding C -- dispositions were a direct filesystem read, and the
+  working-tree dirty guard did not see `.gitignore`d paths.** An
+  uncommitted or `.gitignore`d sidecar/register/scope-manifest file
+  was invisible to `git status --porcelain`'s own default scan while
+  still fully visible to a raw filesystem read. Fixed: dispositions
+  are now read via revision-aware `git show`/`git ls-tree`
+  (`_load_dispositions_at_revision`), removing them as a working-tree
+  dependency entirely; the remaining guard (for `api.impacted()`'s own
+  register/scope-manifest reads) now scans with `--ignored`, scoped to
+  just those two directories so an unrelated ignored build artifact
+  elsewhere (`__pycache__/`) does not false-positive.
+- **Finding D -- disposition schema validation had gaps.**
+  `acknowledged_paths: 42` (wrong enclosing type) crashed with an
+  uncaught `TypeError` (`42 or []` evaluates truthy). Two sidecars with
+  different filenames declaring the same `claim_id` silently picked
+  one, discarding the other's review. A sidecar's filename was never
+  checked against its own `claim_id` field. Fixed: enclosing-type
+  validation before iterating; `duplicate_disposition` (checked by
+  claim_id first, independent of filename, since checking filename
+  match first would itself always flag one member of a duplicate pair)
+  and filename/claim-ID mismatch are each their own named, actionable
+  finding.
+- **Finding E -- ambiguous project-wide upstream divergence produced
+  contradictory findings.** When the same base value diverges to more
+  than one distinct target across different claims (A: `1.0`->`2.0`,
+  B: `1.0`->`3.0`), a third, unmoved claim (C, still at `1.0`)
+  previously received two separate, contradictory "not yet re-pinned"
+  findings -- an impossible disposition requirement. Fixed: transitions
+  are grouped by `(project, base_target)`; an unmoved claim caught in a
+  genuinely divergent group receives exactly one
+  `upstream_transition_conflict` finding naming every observed target,
+  clearable by a disposition bound to one specific `(base, head)` pair
+  among them; a claim whose own current value is itself one of the
+  divergent heads is unaffected (still resolved individually, exactly
+  as before).
+
+Contract clauses 8, 10, 11, 12, 15 updated; clause 16 rewritten and
+expanded (schema integrity); "Non-goals" section updated to mark AC47
+and the rename-destination-identity gap resolved, and to name the
+accepted content-replay limitation explicitly rather than reference a
+now-superseded disclosure. 19 new regression tests added (4 push-mode/
+pull-request-mode CLI tests, 2 upstream-conflict tests, 3
+disposition-schema tests, 8 obligation-binding tests, 2 ignored-file
+tests), plus one existing test
+(`test_untracked_disposition_does_not_silently_pass`) revised in place
+to assert the new, better revision-aware outcome (the finding is still
+caught, now because the uncommitted sidecar is simply absent from the
+gate's view, not via a `RevisionError`). 283/283 tests pass; all
+governed documents validate. See the final report for CI status,
+independent review disposition, and the READY/NOT READY
+recommendation.

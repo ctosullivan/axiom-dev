@@ -108,12 +108,32 @@ without redesign:
 
 ### C — The `check-drift` gate (`drift.py`, CLI subcommand)
 
-8. **Revision resolution.** `resolve_revisions` resolves `base_ref`/
-   `candidate_head` (failing closed if either doesn't resolve) and
-   returns their **merge-base** — every subsequent diff and snapshot
-   in this module compares against the merge-base, never the literal
-   `base_ref`, so a base branch that has advanced past the fork point
-   is excluded from the candidate's own change set.
+8. **Revision resolution, mode-dependent (`--mode`, finding A,
+   prompt 013).** `resolve_revisions`/`run_check_drift` take an
+   explicit `mode`, `"pull-request"` (default) or `"push"`:
+   - `"pull-request"`: resolves `base_ref`/`candidate_head` (failing
+     closed if either doesn't resolve) and returns their **merge-base**
+     — every subsequent diff and snapshot compares against the
+     merge-base, never the literal `base_ref`, so a base branch that
+     has advanced past the fork point is excluded from the candidate's
+     own change set (AC37).
+   - `"push"`: `base_ref`/`candidate_head` are the actual recorded
+     before/after revisions of a real push event. The update is
+     rejected closed (`RevisionError`, exit `2`) unless `base_ref` is
+     an actual Git ancestor of `candidate_head` (`_is_ancestor`,
+     AC47); when it is, `base_ref` itself is the comparison base (no
+     separate merge-base call is needed, since the merge-base of an
+     ancestor and its own descendant is the ancestor itself).
+
+   The CLI's `--base-ref`/`--candidate-head` pair cannot otherwise
+   distinguish which invariant applies — AC37 requires the ancestor
+   relationship to NOT be enforced for an ordinary PR, AC47 requires
+   it to be enforced for a push; `--mode` is the explicit signal that
+   resolves this. A CI workflow is responsible for passing `--mode
+   push` only from its own `push`-triggered job and `--mode
+   pull-request` (or omitting it) from its `pull_request`-triggered
+   job — `check-drift` itself has no way to know which GitHub event
+   invoked it.
 9. **Change records** are built from
    `git diff --name-status -M -z <merge_base> <candidate_head>`, parsing
    the NUL-delimited, unquoted output rather than Git's default
@@ -133,11 +153,21 @@ without redesign:
     working tree directly for `candidate_head`'s own side of these
     checks, which a direct repro showed could misattribute a finding
     in both directions (a healthy named revision blamed for a later
-    broken working tree, and vice versa). `api.impacted()` itself has
-    no revision-aware form (its own public signature reads the working
-    tree by construction, and is not duplicated here to give it one) —
-    see rule 15 below for how that one remaining dependency is
-    guarded. **The register's own location is resolved independently
+    broken working tree, and vice versa). **Disposition sidecars under
+    `knowledge/impact-dispositions/` are read the same way**
+    (`_load_dispositions_at_revision`, against `candidate_head`), never
+    `Path.read_text()` — finding C, prompt 013: a filesystem read is
+    blind to whether a sidecar is actually committed, and also blind to
+    `.gitignore`, so an uncommitted or ignored sidecar was previously
+    still trusted. Reading it the same revision-aware way removes it as
+    a working-tree dependency entirely, rather than adding another case
+    to rule 15's dirty guard — an uncommitted sidecar is now simply
+    absent from the gate's view, exactly as if it did not exist.
+    `api.impacted()` itself has no revision-aware form (its own public
+    signature reads the working tree by construction, and is not
+    duplicated here to give it one) — its two remaining working-tree
+    reads (the register, and `knowledge/scope-manifests/`) are what
+    rule 15 below still guards. **The register's own location is resolved independently
     at each revision** (`resolve_register_relative_at_revision`,
     reading `knowledge/README.md`'s `register:` directive via `git
     show` at that specific revision), never assumed to be the same
@@ -182,16 +212,63 @@ without redesign:
     two-claim fixture; each claim's own disposition then correctly
     covers only the transition it actually underwent.
 
+    **Transitions are grouped by `(project, base_target)` before
+    evaluation, not iterated per individual transition record**
+    (finding E, prompt 013): when the same base value diverges to more
+    than one distinct head value across different claims (claim A:
+    `1.0`→`2.0`, claim B: `1.0`→`3.0`), a third claim still sitting at
+    that shared base value (claim C: unchanged at `1.0`) cannot be told
+    which of the two divergent targets it is supposedly "not yet
+    re-pinned" to. Iterating per-transition record previously raised
+    two separate, contradictory `upstream_bump` findings against that
+    one unmoved claim (once per divergent transition) — an impossible
+    disposition requirement, since no single re-pin satisfies both. A
+    claim whose own current value is itself one of the observed
+    divergent heads (A, B) is never ambiguous about its own transition
+    — only the project-wide notion of "the" target is — so it is still
+    resolved individually, exactly as before. An unmoved claim caught
+    in a genuinely divergent group instead receives exactly one
+    `upstream_transition_conflict` finding, naming every observed
+    target, **unless** a disposition's `acknowledged_upstream_transition`
+    is bound to one specific `(base_target, head)` pair among the
+    observed divergent heads — the conflict is an ordinary
+    dispositionable obligation, not a permanent fail state, for a
+    reviewer who has actually resolved which target applies.
+
 12. **Disposition/waiver cross-referencing**, against
     `knowledge/impact-dispositions/<claim_id>.yaml`:
     - A disposition's `acknowledged_paths` entry covers a specific
-      `(claim_id, path)` finding only if its recorded
+      `(claim_id, path)` finding only if (a) its recorded
       `reviewed_before_blob`/`reviewed_after_blob` match the path's
       **actual Git blob hashes** (`git rev-parse <rev>:<path>`) at
       `merge_base`/`candidate_head` — content-bound, not commit-SHA
       bound, so a squash-merge or rebase that preserves content does
       not invalidate a disposition filed before the integration, and a
-      further real content change after filing does invalidate it.
+      further real content change after filing does invalidate it —
+      **and (b) its `obligation` field names the specific obligation
+      type the finding actually is** (finding B, prompt 013):
+      `"modified"` (the default when the field is absent, preserving
+      every disposition written before this field existed),
+      `"deleted"`, `"renamed"` or `"removed_dependency"`. Without (b),
+      a disposition genuinely reviewing an ordinary content
+      *modification* of a path could, purely by blob-hash coincidence
+      — most directly, a path whose content is unchanged between
+      `merge_base` and `candidate_head`, exactly AC42/AC46's own
+      "reference removed, dependency's content untouched" shape — also
+      silently clear a *dependency removal* finding on that same path
+      that no reviewer ever actually assessed as a removal. An
+      old-style entry with no `obligation` field defaults to
+      `"modified"` and can therefore only ever cover an ordinary
+      modification, never silently cover a deletion, rename or
+      dependency removal it predates and was never reviewed against.
+      For `obligation: "renamed"`, the entry must also carry
+      `renamed_to` (the rename's actual destination path); coverage
+      additionally requires `renamed_to` to equal the real observed
+      destination, and the "after" blob is read from that destination,
+      not from `path` (the old name, which no longer exists at
+      `candidate_head`) — otherwise a rename's own obligation reduces
+      to exactly a plain deletion's "old path now absent" shape, with
+      no way to assert what it was actually renamed *to*.
     - `acknowledged_upstream_transition: {from, to}` covers an
       upstream-bump finding only if both values match the transition
       the gate's own diff actually observed for that claim — a
@@ -260,77 +337,115 @@ without redesign:
     change spec, or any other discovery/register failure) — distinct
     from `1` so a human reading CI output can tell "a real violation"
     from "the tool itself failed."
-15. **Working-tree precondition, explicitly guarded.** Before calling
-    `api.impacted()` (the one remaining working-tree-dependent
-    operation, rule 10's own note), `run_check_drift` verifies the
-    repository's actual checked-out `HEAD` equals the resolved
-    `candidate_head`; a mismatch fails closed (exit `2`) naming both
-    values, rather than silently evaluating `impacted()` against
-    whatever happens to be checked out. CI wiring (§8.3's own workflow
-    snippet) satisfies this by pinning `actions/checkout@v4`'s `ref:`
-    explicitly — this rule makes that precondition an enforced
+15. **Working-tree precondition, explicitly guarded, scoped to what can
+    actually still be affected.** Before calling `api.impacted()` (its
+    two remaining working-tree reads: the register, and
+    `knowledge/scope-manifests/` — rule 10's own note), `run_check_drift`
+    verifies the repository's actual checked-out `HEAD` equals the
+    resolved `candidate_head`; a mismatch fails closed (exit `2`)
+    naming both values, rather than silently evaluating `impacted()`
+    against whatever happens to be checked out. CI wiring (§8.3's own
+    workflow snippet) satisfies this by pinning `actions/checkout@v4`'s
+    `ref:` explicitly — this rule makes that precondition an enforced
     invariant of the tool itself, not only an assumption about how CI
     happens to be configured. **`HEAD` matching alone is not
     sufficient** (found by native Codex review of PR #12, commit
-    `4bf81dc`, with two real fixtures): `run_check_drift` additionally
-    verifies the working tree has no staged, unstaged, or untracked
-    change at all (`git status --porcelain`), failing closed
-    identically on a mismatch — an *uncommitted* removal of a flagged
-    reference, or an *untracked* disposition sidecar that was never
-    committed, is otherwise invisible to `HEAD`-based resolution but
-    fully visible to `api.impacted()`/`_load_dispositions()`'s own
-    direct filesystem reads. The one deliberate exclusion from this
-    check is `events.EVENTS_RELATIVE_PATH`
+    `4bf81dc`): `run_check_drift` additionally verifies there is no
+    staged, unstaged, untracked **or ignored** change under the
+    register directory or `knowledge/scope-manifests/` specifically
+    (`git status --porcelain --ignored --`, scoped to those two
+    pathspecs), failing closed identically on a mismatch. The
+    `--ignored` scoping is finding C, prompt 013: `git status
+    --porcelain`'s own default silently excludes a path this
+    repository's `.gitignore` happens to match, so a scope manifest or
+    register file an ordinary `.gitignore` pattern excludes was
+    otherwise invisible to this guard while still fully visible to
+    `api.impacted()`'s direct filesystem read — scoped to these two
+    directories specifically (rather than scanning the whole working
+    tree) so an ordinary, unrelated ignored build artifact elsewhere in
+    the repository (`__pycache__/`, `.pytest_cache/`) does not make
+    this guard spuriously fail closed. Disposition sidecars are **not**
+    in scope here — rule 10 made them fully revision-aware, so an
+    uncommitted or ignored sidecar is simply absent from the gate's
+    view, never something this guard needs to catch. The one remaining
+    deliberate exclusion is `events.EVENTS_RELATIVE_PATH`
     (`.axiom-local/events.jsonl`), the by-design local event-log side
     effect every prior `get`/`find`/`impacted` call writes — treating
     it as "dirty" would make every `check-drift` call after the first
     one in a given checkout spuriously fail closed.
-16. **Disposition shape validation.** A disposition whose
-    `acknowledged_paths` contains an entry that is not itself a mapping
-    with a string `path` and both blob-hash keys present, or whose
-    `acknowledged_upstream_transition` (if present) is not a mapping,
-    is itself a `malformed_disposition` finding — checked before
-    anything downstream treats an entry as well-formed. Found by the
-    same review round: a bare-string entry (e.g.
-    `acknowledged_paths: [pkg/mod.py]` instead of a list of mappings)
-    previously either passed silently (nothing yet to compare it
-    against) or raised an uncaught `AttributeError` the moment a real
-    finding did need checking against it.
+16. **Disposition schema integrity** (finding D, prompt 013), each its
+    own named finding, never a silent `continue`, overwrite, or
+    uncaught exception:
+    - **Enclosing field type.** `acknowledged_paths` must itself be a
+      list if present at all (e.g. `acknowledged_paths: 42` is
+      malformed, not silently truthy-and-then-uniterable — `42 or []`
+      evaluates to `42`, so iterating it directly raised an uncaught
+      `TypeError` rather than being reported).
+    - **Nested entry shape.** Each `acknowledged_paths` entry must be a
+      mapping with a string `path`, both blob-hash keys present, an
+      `obligation` in the valid set (rule 12), and `renamed_to` present
+      whenever `obligation: "renamed"`. `acknowledged_upstream_transition`
+      (if present) must be a mapping. A bare-string entry (e.g.
+      `acknowledged_paths: [pkg/mod.py]` instead of a list of mappings)
+      previously either passed silently or raised an uncaught
+      `AttributeError` the moment a real finding needed checking
+      against it.
+    - **Duplicate disposition identity**, checked by `claim_id` alone,
+      independent of filename: two sidecars with different filenames
+      both declaring the same `claim_id` are both rejected as a
+      `duplicate_disposition` finding — picking either one silently
+      discards the other's own review, the same class of ambiguity
+      `native_adapter.load_register`'s own `duplicate_ids` check
+      already refuses to resolve by fiat for the register itself.
+      Checked **before** the filename/claim-ID match below, since
+      checking that first would itself always flag at least one member
+      of a duplicate pair (at most one filename can equal a shared
+      claim_id), masking the duplicate finding entirely.
+    - **Filename/claim-ID mismatch**, checked only once a `claim_id`
+      has exactly one remaining candidate sidecar: a sidecar named
+      `<X>.yaml` whose own `claim_id` field names a *different* claim
+      is rejected as a `malformed_disposition` finding — otherwise a
+      reviewer's sidecar silently binds to whatever claim_id the
+      content happens to name, not the claim its filename implies.
+    - A sidecar that fails to load at all (invalid YAML, not a
+      mapping, or missing/non-string `claim_id`) is reported the same
+      way, by path.
 
 ## Non-goals / disclosed limitations
 
-- **Push-vs-pull-request non-fast-forward rejection is not wired into
-  the default path.** The plan's own §7.1 specifies rejecting a `push`
-  event whose `before` is not an ancestor of `after` (a force-push).
-  Implementing this as an unconditional rule inside `resolve_revisions`
-  was attempted during BUILD and found, by direct counterexample, to
-  reject every ordinary pull-request-triggered run too — a PR's base
-  branch is essentially never an ancestor of the PR's own head, which
-  is the *normal*, expected case (AC37), not a failure. Since
-  `check-drift`'s shared `--base-ref`/`--candidate-head` pair carries
-  no signal distinguishing a `push` invocation from a `pull_request`
-  one, the two ACs (AC37, AC47) cannot both be satisfied by one
-  unconditional rule. **Resolution taken for this PR:** the ancestor
-  check is **not** applied in `resolve_revisions`'s default path, so
-  ordinary PR validation (the primary use case) works correctly;
-  `drift._is_ancestor` still exists and is directly tested as the
-  detection primitive AC47 needs, but is not wired into the CLI.
-  Closing this gap for real needs either an explicit CLI mode flag or
-  a workflow-level condition restricting the rejection to the `push`
-  trigger specifically — neither added this round. **This is an open
-  question for the owner, not a silent resolution either way.**
+- **Push-vs-pull-request non-fast-forward rejection** (AC47) is wired
+  in as `--mode push` (rule 8, finding A, prompt 013) — resolved, not
+  a remaining limitation. A CI workflow must still pass the correct
+  `--mode` from the correct triggering job itself; `check-drift` has
+  no way to detect which GitHub event invoked it.
 - **Historical ID-reuse detection across disconnected revisions** —
   comprehensive full-history traversal, as opposed to the
   within-one-comparison identity check (rule 13's last bullet) —
   remains explicitly deferred, per the owner's decision recorded in
   `planning/phase-02-stage-2.3-implementation-plan.md` §5.6.
-- **A `renamed` change's disposition binds identically to a plain
-  deletion's** under the blob-level rule (both see `reviewed_before_blob`
-  set, `reviewed_after_blob` absent for the old path) — named in the
-  plan as an open design question, not resolved differently here.
+- **A `renamed` change's disposition destination identity** (rule 12,
+  finding B, prompt 013) is bound and checked — resolved, not a
+  remaining limitation. What remains out of scope: binding to
+  *intermediate* history within a rename (e.g. the file was renamed
+  and its content also changed in the same commit, then renamed again
+  later) is handled by ordinary blob-hash re-validation at whatever
+  `merge_base`/`candidate_head` pair is actually being compared, not
+  by reconstructing a full rename lineage across more than one
+  comparison.
+- **Content-replay across more than one comparison window**: a
+  disposition's blob-hash binding is accurate for the specific
+  `merge_base`/`candidate_head` pair it was checked against; a content
+  revert that returns a path to blob X, then a later revert back to
+  blob Y, can re-satisfy an old disposition's recorded hashes if X and
+  Y happen to coincide with values reviewed previously — an accepted,
+  narrow replay limitation of any purely content-hash-bound scheme,
+  not addressed by a full history traversal this stage deliberately
+  does not implement.
 - No network access; no semantic judgement of whether a disposition's
-  own stated reasoning is *correct* — only that it is present, well-
-  formed, and bound to the right content.
+  own stated reasoning is *correct*, or whether `reviewed_by` is
+  genuinely independent of the change's own author — only that the
+  sidecar is present, well-formed, and bound to the right content and
+  obligation type.
 
 ## Traceability
 
