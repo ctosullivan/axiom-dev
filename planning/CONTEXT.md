@@ -178,16 +178,24 @@ authorisation to commence it.
 
 **Update (2026-12-14): Implementation PR A is open**
 ([PR #12](https://github.com/ctosullivan/axiom-dev/pull/12)) and has
-been through independent review (Level 2, fresh-context, same
-operator), three bounded native-Codex corrective rounds (the
-`AGENTS.md` §14 default), and one further bounded corrective cycle
-(`planning/prompts/013-...md`) addressing five findings from a
-separate independent assessment of commit `9a10cd3` — all confirmed
+been through: an initial independent review (Level 2, fresh-context,
+same operator) and three bounded native-Codex corrective rounds under
+prompt 012's own authorisation; then one further bounded corrective
+cycle under `planning/prompts/013-...md`, addressing five findings
+(A–E) from a separate independent assessment of commit `9a10cd3`,
+itself followed by a fresh-context independent re-review (Level 2,
+one further genuine defect found and fixed) and three more bounded
+native-Codex corrective rounds (the `AGENTS.md` §14 default, now
+reached a second time within this one additional cycle) — 6 further
+Codex findings and 1 independent-review finding, all confirmed real
 and fixed with regression tests; see `CHANGELOG.md` for the itemised
-history. CI is green and 283/283 tests pass as of this round's own
-head. **PR #12 is still open, not merged** — stopped at "independently
-reviewed and ready for an owner merge decision" per prompt 013's own
-stop condition, same as prompt 012's. Stage 2.3 remains In progress,
-not Completed; the Ledgerkit PR B handoff
+history. CI is green and 296/296 tests pass on the final head,
+`f18ce2adcf5c1b91cef07ec7ee68f16c223214bf`; all 17 historical review
+threads resolved with evidence of where each fix lives; zero
+unresolved threads remain. **PR #12 is still open, not merged** —
+stopped at "independently reviewed and ready for an owner merge
+decision" per prompt 013's own stop condition, same as prompt 012's.
+Stage 2.3 remains In progress, not Completed; the Ledgerkit PR B
+handoff
 (`planning/phase-02-stage-2.3-ledgerkit-handoff.md`) remains prepared,
 not executed.
