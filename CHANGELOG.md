@@ -1692,3 +1692,33 @@ gate's view, not via a `RevisionError`). 283/283 tests pass; all
 governed documents validate. See the final report for CI status,
 independent review disposition, and the READY/NOT READY
 recommendation.
+
+## PR A corrective round: independent review of commit 0668b65, one new finding (2026-12-14)
+
+**Independent fresh-context review (Level 2, same operator) of the
+prompt-013 corrective round itself**, dispatched per prompt 013 SS4.
+Confirmed findings A-D fixed with no counterexample found; found
+finding E's own fix (the `(project, base_target)` grouping) carried a
+genuine silent-miss defect, distinct from finding E's own documented
+redundant-finding bug and not one of findings A-E:
+
+- **The per-claim project match in the upstream-bump loop checked only
+  a claim's own head-side `upstream.project` field**, while
+  `detect_upstream_changes` (which names the transition's group) uses
+  a head-or-base fallback, since `project` can itself be dropped from
+  a claim's `upstream` block alongside a legitimate
+  `compatibility_target` bump in the same commit. A real single-claim
+  repro (no divergence, no other claims in the project at all) --
+  `upstream: {project: hledger, compatibility_target: "1.0"}` at
+  `merge_base`, bumped to `{compatibility_target: "5.0"}` (`project`
+  key dropped) at `candidate_head` -- produced zero findings at all,
+  silently skipping the one claim its own transition was about and
+  contradicting rule 11's own "every claim actually touched by an
+  observed transition requires a matching disposition, full stop"
+  requirement. Fixed: the per-claim match now uses the identical
+  head-or-base fallback.
+
+One new regression test added
+(`test_claim_with_project_dropped_at_head_is_not_silently_skipped`).
+Contract rule 11 updated. 284/284 tests pass. See the final report for
+CI status and the READY/NOT READY recommendation.

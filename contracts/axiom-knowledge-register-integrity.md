@@ -235,6 +235,21 @@ without redesign:
     dispositionable obligation, not a permanent fail state, for a
     reviewer who has actually resolved which target applies.
 
+    **A claim's own project match uses the same head-or-base fallback
+    `detect_upstream_changes` itself uses to name a transition's group
+    (`head.project or base.project`), never head's `project` field
+    alone.** Found by independent review of this PR's own prompt-013
+    corrective round, with a real single-claim repro (no divergence
+    involved): a transition recorded under a project name resolved via
+    that fallback — because `upstream.project` can itself be dropped
+    from a claim's `upstream` block alongside a legitimate
+    `compatibility_target` bump in the same commit — was silently never
+    matched back to the one claim it was actually about, since the
+    per-claim matching checked only that claim's own head-side
+    `project` field. The claim was skipped from the very group its own
+    transition created: a silent pass with no finding at all,
+    contradicting this same rule's "full stop" requirement above.
+
 12. **Disposition/waiver cross-referencing**, against
     `knowledge/impact-dispositions/<claim_id>.yaml`:
     - A disposition's `acknowledged_paths` entry covers a specific

@@ -926,13 +926,34 @@ def run_check_drift(
         distinct_heads = sorted(set(head_targets))
         ambiguous = len(distinct_heads) > 1
         for claim_id, native in sorted(head_register.items()):
-            if (native.get("upstream") or {}).get("project") != project:
+            own_base_native = base_register.get(claim_id)
+            # The claim's own *effective* project must match -- computed
+            # with the SAME head-or-base fallback `detect_upstream_changes`
+            # itself uses to name the transition's group, never head's
+            # `project` field alone. Found by independent review of this
+            # PR's own prompt-013 corrective round: a transition recorded
+            # under `project` (resolved via that same fallback, because
+            # `upstream.project` can itself be dropped at head alongside a
+            # legitimate `compatibility_target` bump) was silently never
+            # matched back here when a claim's head-side `upstream` block
+            # no longer carried a `project` field -- the one claim that
+            # transition was actually about was skipped from its own
+            # group entirely, a silent pass with no finding at all,
+            # contradicting this gate's own "every claim actually touched
+            # by an observed transition requires a matching disposition,
+            # full stop" rule. A real single-claim repro (no divergence
+            # involved) reproduces it: `upstream: {project: hledger,
+            # compatibility_target: "1.0"}` at merge_base, bumped to
+            # `{compatibility_target: "5.0"}` (project key dropped) at
+            # candidate_head.
+            own_head_project = (native.get("upstream") or {}).get("project")
+            own_base_project = (own_base_native.get("upstream") or {}).get("project") if own_base_native else None
+            if (own_head_project or own_base_project) != project:
                 continue
             # A claim is party to this group only if its own
             # base_register value is ALSO this group's own base -- not
             # merely "its current value happens to equal it." Found by
             # native Codex review of PR #12, commit 625054b.
-            own_base_native = base_register.get(claim_id)
             own_base_target = (own_base_native.get("upstream") or {}).get("compatibility_target") if own_base_native else None
             if own_base_target != base_target:
                 continue

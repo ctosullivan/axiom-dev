@@ -204,6 +204,34 @@ class UpstreamBumpTests(DriftTestCase):
         self.assertEqual(c_findings[0]["check"], "upstream_transition_conflict")
         self.assertEqual(sorted(c_findings[0]["observed_targets"]), ["2.0", "3.0"])
 
+    def test_claim_with_project_dropped_at_head_is_not_silently_skipped(self):
+        """Independent review finding on this PR's own prompt-013
+        corrective round (not one of findings A-E, surfaced during
+        fresh-context verification of the fix for finding E):
+        `detect_upstream_changes` names a transition's group using
+        `head.project or base.project` (a fallback, since `project` can
+        itself be dropped from `upstream` alongside a legitimate
+        `compatibility_target` bump), but the per-claim matching loop
+        previously checked only the claim's own HEAD-side `project`
+        field with no equivalent fallback -- so a claim whose `upstream`
+        block drops `project` at head, while still bumping
+        `compatibility_target`, was silently skipped from the very
+        group its own transition created: a real, ordinary,
+        single-claim transition (no divergence, no other claims in the
+        project at all) produced zero findings at all, contradicting
+        this gate's own "every claim actually touched by an observed
+        transition requires a matching disposition, full stop" rule."""
+        path = sup.write_claim(self.repo, "LK-D-015", implementation=[], tests=[], compatibility_target="1.0")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        del raw["upstream"]["project"]
+        raw["upstream"]["compatibility_target"] = "5.0"
+        path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "bump compatibility_target, drop project")
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("claim_id") == "LK-D-015" and f.get("check") == "upstream_bump" for f in report.obligation_findings), report.obligation_findings)
+
     def test_ambiguous_claim_still_clearable_by_an_explicit_waiver(self):
         """The conflict itself is still an ordinary, dispositionable
         obligation -- not a permanently un-clearable fail state. An
