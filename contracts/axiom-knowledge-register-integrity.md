@@ -74,7 +74,14 @@ promotes `derived.status`.
    Codex review of PR #12, commit `38d6ccc`: the unguarded version
    raised an uncaught `TypeError` on a dict/list entry instead of
    reporting it, crashing the whole gate rather than collecting this
-   one diagnostic among the rest.
+   one diagnostic among the rest. **A non-*list* `implementation[]`/
+   `tests[]` field itself** (valid YAML such as `implementation: 42`)
+   **is also its own finding**, checked before the field is ever
+   iterated — found by native Codex review of this PR's own
+   prompt-013 corrective round (commit `fa0e719`): `42 or []`
+   evaluates to `42` (truthy), so the unguarded loop raised an
+   uncaught `TypeError` on the enclosing field itself, not only on a
+   malformed entry inside a genuinely-a-list field.
 
 All five checks reuse `native_adapter.extract_dependency_paths` for
 path extraction — the same function `impacted()` and the drift gate's
@@ -82,7 +89,15 @@ own obligation diff use — by design, so a reference resolves
 identically everywhere it is examined; a second, divergent extraction
 anywhere in this system is a defect in itself; even if it happened to
 be "more correct" in isolation, it is a contract violation of this
-rule.
+rule. **`extract_dependency_paths` itself never raises for any input
+shape** — a non-list `implementation[]`/`tests[]`/`evidence[]` field
+(the same `implementation: 42` shape as above) is treated as yielding
+no extractable dependency from that field, the same way a field that
+resolves to no path at all is handled; reporting a malformed enclosing
+field as its own finding is check A.5's own responsibility, not this
+shared extraction's (found by the same prompt-013 review round,
+commit `fa0e719`, with a real fixture that previously crashed this
+function directly).
 
 ### B — `related()`/`impacted()` (`api.py`)
 
@@ -215,6 +230,22 @@ without redesign:
       working tree from this decision entirely, and rule 15's own
       scope now additionally includes the marker file itself as a
       second, independent safeguard.
+    - Found by native Codex review of this PR's own prompt-013
+      corrective round (commit `fa0e719`): the directive **value** is
+      now normalised (`posixpath.normpath`) before being used as a
+      Git tree path. `discover_register_root`'s working-tree
+      counterpart implicitly normalises via `Path.resolve()`, but a
+      revision-aware `git ls-tree`/`git show` tree path does not
+      perform the same `..`/`.` collapsing — a textually-unnormalised
+      but semantically equivalent directive
+      (`register: dev-docs/../dev-docs/compat-register`) failed to
+      resolve at all under the old, unnormalised lookup, and
+      `_ls_register_files` returns `[]` identically for "this path
+      does not resolve" and "this directory exists and is genuinely
+      empty," silently hiding every claim in the real register. A
+      normalised value that would escape the repository root (`..`,
+      or starting with `../`) falls back to the generic default
+      location, the same as an empty directive.
 11. Calls, unconditionally and independently of one another's result:
     checks A.1–A.5 above (against `candidate_head`); `api.impacted()`
     (against the built change records); a **direct**

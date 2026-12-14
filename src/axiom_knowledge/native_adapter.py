@@ -177,6 +177,21 @@ def _translate_relationship(relationship: str | None) -> tuple[str, str | None, 
 
 def _check_reference_entries(field_name: str, entries, split) -> list[dict]:
     diagnostics: list[dict] = []
+    if entries is not None and not isinstance(entries, list):
+        # Valid YAML such as `implementation: 42` is truthy, so
+        # `entries or []` evaluates to `42`, and iterating it directly
+        # raised an uncaught TypeError instead of being reported --
+        # the same class of gap as `extract_dependency_paths`'s own
+        # fix, above. Found by native Codex review of this PR's own
+        # prompt-013 corrective round (commit fa0e719).
+        diagnostics.append(
+            {
+                "field": field_name,
+                "value": entries,
+                "reason": f"{field_name} is not a list (got {type(entries).__name__}: {entries!r})",
+            }
+        )
+        return diagnostics
     for entry in entries or []:
         if not isinstance(entry, str) or not split["separator"] in entry:
             diagnostics.append(
@@ -277,17 +292,32 @@ def extract_dependency_paths(native: dict) -> list[dict]:
     an unresolvable entry use `extract_unresolved_references` instead."""
     results: list[dict] = []
 
-    for entry in native.get("implementation") or []:
+    # Each enclosing field, if present at all, must itself be a list
+    # before iterating -- valid YAML such as `implementation: 42` is
+    # truthy (`42 or []` evaluates to `42`), so iterating it directly
+    # raised an uncaught TypeError instead of simply yielding no
+    # extractable dependency from that field, the same way a field
+    # that resolves to no path at all is handled. Found by native
+    # Codex review of this PR's own prompt-013 corrective round
+    # (commit fa0e719), with a real `implementation: 42` fixture.
+    # Reporting a malformed enclosing field as its own finding is this
+    # function's caller's responsibility (`integrity.
+    # check_unresolved_references`), not this shared extraction's own
+    # -- it never raises for any input shape, by design.
+    implementation = native.get("implementation")
+    for entry in implementation if isinstance(implementation, list) else []:
         path, qualifier = _resolve_one(entry, ":", lambda s, sep: s.rpartition(sep))
         if path:
             results.append({"field": "implementation", "value": entry, "path": path, "qualifier": qualifier, "pinned_at": None})
 
-    for entry in native.get("tests") or []:
+    tests = native.get("tests")
+    for entry in tests if isinstance(tests, list) else []:
         path, qualifier = _resolve_one(entry, "::", lambda s, sep: s.partition(sep))
         if path:
             results.append({"field": "tests", "value": entry, "path": path, "qualifier": qualifier, "pinned_at": None})
 
-    for item in native.get("evidence") or []:
+    evidence = native.get("evidence")
+    for item in evidence if isinstance(evidence, list) else []:
         if not isinstance(item, dict):
             continue
         ref = item.get("ref")

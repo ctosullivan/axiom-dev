@@ -243,14 +243,30 @@ def check_unresolved_references(
         # fixture that crashed the whole gate instead of producing this
         # finding. `not isinstance(...)` short-circuits the `or` before
         # the membership test ever runs on a non-string entry.
-        for entry in native.get("implementation") or []:
-            if not isinstance(entry, str) or ("implementation", entry) not in resolved_fields:
-                findings.append(_unresolved("implementation", entry, claim_id,
-                                             "does not parse into a path, even under the SS5.5.1 fallback"))
-        for entry in native.get("tests") or []:
-            if not isinstance(entry, str) or ("tests", entry) not in resolved_fields:
-                findings.append(_unresolved("tests", entry, claim_id,
-                                             "does not parse into a path, even under the SS5.5.1 fallback"))
+        # The enclosing field itself must be a list before iterating --
+        # valid YAML such as `implementation: 42` is truthy (`42 or []`
+        # evaluates to `42`), so iterating it directly raised an
+        # uncaught TypeError instead of being reported. Found by native
+        # Codex review of this PR's own prompt-013 corrective round
+        # (commit fa0e719), with a real `implementation: 42` fixture.
+        implementation = native.get("implementation")
+        if implementation is not None and not isinstance(implementation, list):
+            findings.append(_unresolved("implementation", implementation, claim_id,
+                                         f"implementation is not a list (got {type(implementation).__name__})"))
+        else:
+            for entry in implementation or []:
+                if not isinstance(entry, str) or ("implementation", entry) not in resolved_fields:
+                    findings.append(_unresolved("implementation", entry, claim_id,
+                                                 "does not parse into a path, even under the SS5.5.1 fallback"))
+        tests = native.get("tests")
+        if tests is not None and not isinstance(tests, list):
+            findings.append(_unresolved("tests", tests, claim_id,
+                                         f"tests is not a list (got {type(tests).__name__})"))
+        else:
+            for entry in tests or []:
+                if not isinstance(entry, str) or ("tests", entry) not in resolved_fields:
+                    findings.append(_unresolved("tests", entry, claim_id,
+                                                 "does not parse into a path, even under the SS5.5.1 fallback"))
 
         for dep in resolved:
             revision = dep["pinned_at"] if dep["pinned_at"] else consumer_revision

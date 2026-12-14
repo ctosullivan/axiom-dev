@@ -16,7 +16,7 @@ import axiom_knowledge_support as sup  # noqa: E402
 
 import axiom_knowledge as ak  # noqa: E402
 from axiom_knowledge.errors import MalformedError, NotFoundError  # noqa: E402
-from axiom_knowledge.native_adapter import extract_unresolved_references  # noqa: E402
+from axiom_knowledge.native_adapter import extract_dependency_paths, extract_unresolved_references  # noqa: E402
 
 
 class StatusMappingTests(unittest.TestCase):
@@ -374,6 +374,43 @@ class UnresolvedReferenceTests(unittest.TestCase):
             "tests": ["tests/test_mod.py::TestClass::test_case"],
         }
         self.assertEqual(extract_unresolved_references(native), [])
+
+    def test_non_list_implementation_field_does_not_crash(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit fa0e719): valid YAML such as `implementation: 42`
+        is truthy (`42 or []` evaluates to `42`), so iterating it
+        directly raised an uncaught TypeError instead of being
+        reported as its own diagnostic."""
+        native = {"implementation": 42, "tests": []}
+        diagnostics = extract_unresolved_references(native)  # must not raise
+        self.assertTrue(any(d["field"] == "implementation" for d in diagnostics))
+
+    def test_non_list_tests_field_does_not_crash(self):
+        native = {"implementation": [], "tests": {"bad": "mapping"}}
+        diagnostics = extract_unresolved_references(native)  # must not raise
+        self.assertTrue(any(d["field"] == "tests" for d in diagnostics))
+
+
+class ExtractDependencyPathsTests(unittest.TestCase):
+    """`extract_dependency_paths` -- the shared extraction `impacted()`,
+    `check_unresolved_references` and the drift gate's obligation diff
+    all use -- must never raise, regardless of input shape."""
+
+    def test_non_list_implementation_field_does_not_crash(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit fa0e719): `implementation: 42` crashed this
+        function's own unguarded `for entry in native.get(...) or []`
+        loop with an uncaught TypeError."""
+        native = {"implementation": 42, "tests": [], "evidence": []}
+        self.assertEqual(extract_dependency_paths(native), [])  # must not raise
+
+    def test_non_list_tests_field_does_not_crash(self):
+        native = {"implementation": [], "tests": "not-a-list", "evidence": []}
+        self.assertEqual(extract_dependency_paths(native), [])
+
+    def test_non_list_evidence_field_does_not_crash(self):
+        native = {"implementation": [], "tests": [], "evidence": 1}
+        self.assertEqual(extract_dependency_paths(native), [])
 
     def test_get_surfaces_unresolved_reference_diagnostic_not_a_crash(self):
         with tempfile.TemporaryDirectory() as d:

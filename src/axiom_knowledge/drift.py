@@ -16,6 +16,7 @@ subprocess.
 """
 from __future__ import annotations
 
+import posixpath
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -325,7 +326,26 @@ def resolve_register_relative_at_revision(repo_root: Path, revision: str) -> str
     -- a real fixture showed a genuinely removed claim at the old
     location becoming invisible to the SS7.4 obligation diff entirely,
     since the historical lookup was pointed at the wrong directory and
-    simply found nothing there."""
+    simply found nothing there.
+
+    **The directive value is normalised (`posixpath.normpath`) before
+    being returned.** `discover_register_root`'s working-tree
+    counterpart implicitly normalises via `Path.resolve()`, but a
+    revision-aware `git ls-tree <rev>:<path>`/`git show <rev>:<path>`
+    does not perform filesystem-style `..`/`.` collapsing on the tree
+    path it is given -- a textually-unnormalised but semantically
+    equivalent directive (`register: dev-docs/../dev-docs/compat-register`)
+    therefore failed to resolve at all, and `_ls_register_files`
+    returns `[]` identically for "this path does not resolve" and "this
+    directory exists and is genuinely empty," silently hiding every
+    claim in the real register from every check in this module. Found
+    by native Codex review of this PR's own prompt-013 corrective
+    round (commit `fa0e719`), with a real fixture using exactly this
+    equivalent-but-unnormalised directive. A normalised value that
+    would escape the repository root entirely (`..`, or starting with
+    `../`) is treated the same as an empty directive -- the generic
+    default location -- rather than resolving to a nonsensical
+    out-of-repository path."""
     text_result = _git(repo_root, "show", f"{revision}:{MARKER_RELATIVE_PATH}")
     if text_result.returncode != 0:
         return DEFAULT_REGISTER_RELATIVE_PATH
@@ -333,7 +353,12 @@ def resolve_register_relative_at_revision(repo_root: Path, revision: str) -> str
         stripped = line.strip()
         if stripped.lower().startswith(_REGISTER_DIRECTIVE_PREFIX):
             value = stripped[len(_REGISTER_DIRECTIVE_PREFIX):].strip()
-            return value or DEFAULT_REGISTER_RELATIVE_PATH
+            if not value:
+                return DEFAULT_REGISTER_RELATIVE_PATH
+            normalized = posixpath.normpath(value)
+            if normalized in (".", "..") or normalized.startswith("../") or posixpath.isabs(normalized):
+                return DEFAULT_REGISTER_RELATIVE_PATH
+            return normalized
     return DEFAULT_REGISTER_RELATIVE_PATH
 
 

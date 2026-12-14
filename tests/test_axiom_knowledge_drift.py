@@ -951,6 +951,31 @@ class ObligationDiffTests(DriftTestCase):
             report.obligation_findings,
         )
 
+    def test_unnormalized_but_equivalent_register_directive_still_resolves(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit fa0e719): a `register:` directive that is
+        textually unnormalised but semantically equivalent to the real
+        register location (`dev-docs/../dev-docs/compat-register`)
+        resolves fine under filesystem-style `Path.resolve()` (what
+        `discover_register_root`'s own working-tree discovery uses),
+        but `git ls-tree`/`git show` do not perform the same `..`
+        collapsing on a tree path -- the unnormalised directive
+        resolved to nothing at all, and `_ls_register_files` returns
+        `[]` identically whether a path fails to resolve or resolves to
+        a genuinely empty directory, so a real claim with an invalid
+        `compatibility_target: latest` went completely unreported."""
+        sup.write_claim(self.repo, "LK-D-073", implementation=[], tests=[], compatibility_target="latest")
+        readme_path = self.repo / "knowledge" / "README.md"
+        top_level, _, _ = sup.DEFAULT_REGISTER_RELATIVE.partition("/")
+        readme_path.write_text(
+            f"# Knowledge marker\nregister: {top_level}/../{sup.DEFAULT_REGISTER_RELATIVE}\n",
+            encoding="utf-8",
+        )
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "use an unnormalised but equivalent register directive")
+        report = drift.run_check_drift(str(self.repo), self.base, "HEAD")
+        self.assertTrue(any(f.get("check") == "source_revision" and f.get("claim_id") == "LK-D-073" for f in report.integrity_findings), report.integrity_findings)
+
 
 class CandidateHeadIsRevisionAwareTests(DriftTestCase):
     """Regression for a real finding from this PR's own independent

@@ -1786,3 +1786,46 @@ in `tests/test_axiom_knowledge_drift.py`;
 `test_non_string_resolves_does_not_crash` in
 `tests/test_axiom_knowledge_integrity.py`). Contract rules 10, 15 and
 A.4 updated. 289/289 tests pass.
+
+## PR A corrective round: native Codex review of commit fa0e719, two findings (2026-12-14)
+
+Native Codex review requested against commit `fa0e719`; two findings,
+both confirmed real and fixed. Convergence: this is this prompt's
+third corrective round against native Codex findings, the
+`AGENTS.md` SS14 default bound for a single corrective cycle --
+escalation/disclosure, not a further round, applies to anything found
+beyond this point (none was, per the final report).
+
+- **`resolve_register_relative_at_revision` passed the raw, unnormalised
+  `register:` directive value to Git.** A textually-unnormalised but
+  semantically equivalent directive
+  (`register: dev-docs/../dev-docs/compat-register`) resolves fine
+  under `discover_register_root`'s working-tree `Path.resolve()`, but
+  `git ls-tree`/`git show` do not perform the same `..`/`.` collapsing
+  on a tree path -- the directive failed to resolve at all, and
+  `_ls_register_files` returns `[]` identically for "this path does
+  not resolve" and "this directory is genuinely empty," silently
+  hiding every claim in the real register. Fixed: the directive value
+  is normalised (`posixpath.normpath`) before use, with an
+  out-of-repository result falling back to the generic default
+  location.
+- **`extract_dependency_paths` (native_adapter.py) and
+  `check_unresolved_references`/`_check_reference_entries`
+  (integrity.py/native_adapter.py) iterated `implementation[]`/
+  `tests[]`/`evidence[]` without checking the enclosing field was
+  itself a list.** Valid YAML such as `implementation: 42` is truthy
+  (`42 or []` evaluates to `42`), so the unguarded loops raised an
+  uncaught `TypeError` on the field itself, crashing `run_check_drift()`
+  and `get()`/`find()`'s own diagnostic surfacing alike. Fixed: each
+  enclosing field is now type-checked before iteration, reporting a
+  malformed field as its own finding where a finding is this
+  function's own responsibility (`check_unresolved_references`,
+  `_check_reference_entries`), or simply yielding nothing extractable
+  from that field where it is a shared, never-raises extraction
+  (`extract_dependency_paths`).
+
+Seven new regression tests added across
+`tests/test_axiom_knowledge_drift.py`,
+`tests/test_axiom_knowledge_integrity.py` and
+`tests/test_axiom_knowledge_native_adapter.py`. Contract rules 10,
+A.4 and A.5 updated. 296/296 tests pass. See the final report.

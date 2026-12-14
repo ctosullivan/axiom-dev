@@ -263,6 +263,24 @@ class UnresolvedReferenceTests(IntegrityTestCase):
         findings = integrity.check_unresolved_references(self.load(), self.repo, head)
         self.assertEqual(len(findings), 1)
 
+    def test_non_list_implementation_field_reported_not_crashed(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit fa0e719): a committed record with valid YAML
+        `implementation: 42` is truthy, so the unconditional
+        `for entry in native.get("implementation") or []` loop crashed
+        with an uncaught TypeError instead of reporting the malformed
+        field as its own finding."""
+        path = self.register_root / "LK-COMPAT-X-030.yaml"
+        path.write_text(
+            "id: LK-COMPAT-X-030\narea: parser.example\nkind: compatible\nimplementation: 42\ntests: []\n",
+            encoding="utf-8",
+        )
+        _run_git(self.repo, "add", "-A")
+        _run_git(self.repo, "commit", "-q", "-m", "add non-list implementation field")
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)  # must not raise
+        self.assertTrue(any(f.get("claim_id") == "LK-COMPAT-X-030" and f.get("field") == "implementation" for f in findings))
+
     def test_historical_pinned_evidence_validated_against_its_own_pin(self):
         """AC45: an evidence item pinned to an older revision, where its ref
         existed then but not at the current HEAD, must not fail."""
