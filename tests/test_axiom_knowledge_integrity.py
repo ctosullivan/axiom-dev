@@ -298,6 +298,26 @@ class UnresolvedReferenceTests(IntegrityTestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0]["field"], "implementation")
 
+    def test_bare_directory_reference_is_unresolved_not_silently_accepted(self):
+        """Found by native Codex review of this PR's own prompt-014
+        corrective commit: a bare-path reference naming a directory
+        (e.g. `implementation: [pkg]`, no structured separator, so it
+        falls through to SS5.5.1's leading-token fallback) previously
+        passed this check -- `git cat-file -e` answers "does any
+        object exist," true for a directory's own tree object too --
+        even though `impacted()`'s path-change matching and the drift
+        gate's obligation diff both compare against individual file
+        paths from a Git diff, never a directory. A change to any file
+        inside that directory therefore produced zero findings
+        anywhere, as long as the reference named the directory itself."""
+        self._touch("pkg/mod.py")
+        sup.write_claim(self.repo, "LK-COMPAT-X-029", implementation=["pkg"], tests=[])
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["field"], "implementation")
+        self.assertEqual(findings[0]["value"], "pkg")
+
     def test_bare_tests_entry_no_parenthetical_resolves(self):
         """AC29 variant: mirrors tests/test_loader/test_loader.py's bare shape."""
         self._touch("tests/test_loader/test_loader.py")

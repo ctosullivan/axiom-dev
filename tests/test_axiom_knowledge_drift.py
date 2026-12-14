@@ -811,6 +811,27 @@ class PathCanonicalizationTests(DriftTestCase):
             report.obligation_findings,
         )
 
+    def test_bare_directory_reference_does_not_silently_bypass_the_whole_gate(self):
+        """Found by native Codex review of this PR's own prompt-014
+        corrective commit: `implementation: ["pkg"]` (a bare directory
+        name, SS5.5.1's leading-token fallback, no structured
+        separator) passed `check_unresolved_references` (a directory's
+        own tree object answers "exists" under the old `cat-file -e`
+        check), and a real, undisposed modification to a file inside
+        that directory produced zero findings anywhere -- end-to-end
+        through `run_check_drift`, not only the unit-level existence
+        check."""
+        sup.write_claim(self.repo, "LK-D-075", implementation=["pkg"], tests=[])
+        _commit_file(self.repo, "pkg/mod.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        _commit_file(self.repo, "pkg/mod.py", "def func(): return 1\n")
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(report.has_findings, report)
+        self.assertTrue(
+            any(f.get("claim_id") == "LK-D-075" and f.get("field") == "implementation" for f in report.integrity_findings),
+            report.integrity_findings,
+        )
+
 
 class MergeBaseAndNonFastForwardTests(DriftTestCase):
     def test_divergent_base_branch_excluded_from_candidate(self):

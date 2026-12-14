@@ -1959,4 +1959,35 @@ after normalisation; an existing-but-non-tree path raises
 unchanged (still the legitimate empty case). Two regression tests
 added (the symlink rejection, and an isolated control confirming the
 genuinely-nonexistent case is untouched). 308/308 tests pass. Contract
-rule 10 updated. See the final report for the full disposition.
+rule 10 updated.
+
+**Native Codex review requested against commit `676b045` (two transient
+review-infrastructure failures before a completed run -- unrelated to
+this PR's own content, confirmed by re-requesting until a real
+`completed`/`failed` status distinction appeared); one finding,
+confirmed real and fixed.** `_git_path_exists_at_revision`
+(integrity.py) used `git cat-file -e`, which only answers "does any
+object exist at this path" -- true for a directory (a Git tree object)
+as well as a file. A bare-path reference naming a directory (e.g.
+`implementation: [pkg]`, SS5.5.1's leading-token fallback, no
+structured separator present) previously passed this check, even
+though the implementation plan's own §5.5.1 requires the fallback
+token to name an existing *file* -- and `impacted()`'s path-change
+matching and the drift gate's obligation diff both compare the
+extracted path against individual file paths from a Git diff, never a
+directory. A change to any file inside that directory produced zero
+findings anywhere, as long as the reference kept naming the directory
+itself. Reproduced live: a real `implementation: [pkg]` fixture, a
+genuine undisposed modification to `pkg/mod.py`, zero findings. Fixed:
+`git cat-file -t`, requiring the result to be exactly `blob`. Two
+regression tests added (one direct unit test, one end-to-end
+`run_check_drift` fixture). 310/310 tests pass. Contract rule A.5
+updated.
+
+**Convergence: this is this prompt's third corrective round against
+native Codex findings on the exact final head, the `AGENTS.md` §14
+default bound for one corrective cycle (already reached once during
+prompt 013's own cycle; reached again here, within prompt 014's own
+single targeted corrective pass) -- escalation/disclosure, not a
+further round, applies to anything found beyond this point.** See the
+final report for the full disposition.

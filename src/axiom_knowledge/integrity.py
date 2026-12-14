@@ -233,20 +233,39 @@ def check_dangling_relationships(index: RegisterIndex) -> list[dict]:
 
 
 def _git_path_exists_at_revision(repo_root: Path, revision: str, path: str) -> bool:
-    """True if `path` exists in the tree at `revision` -- a revision-aware
-    read (`git cat-file -e <rev>:<path>`), never a bare filesystem check,
-    so a historical `pinned_at` reference can be validated against its own
-    stated revision rather than whatever happens to be checked out."""
+    """True if `path` exists **as a file** (a Git blob) in the tree at
+    `revision` -- a revision-aware read, never a bare filesystem check,
+    so a historical `pinned_at` reference can be validated against its
+    own stated revision rather than whatever happens to be checked out.
+
+    **`git cat-file -t`, not `-e`, and the result must be `blob`**
+    (finding, prompt 014): `-e` only answers "does any object exist at
+    this path," which is also true for a directory (a Git tree object)
+    -- a bare-path-plus-commentary reference naming a directory (e.g.
+    `implementation: [pkg]`, SS5.5.1's own fallback shape, no
+    structured `path<sep>qualifier` separator present) previously
+    passed this check and was never reported as unresolved, even
+    though `impacted()`'s own path-change matching and the drift
+    gate's obligation diff both compare the extracted path against
+    individual file paths from a Git diff, never a directory -- a
+    change to any file inside that directory produced **zero
+    findings anywhere**, for as long as the reference kept naming the
+    directory itself rather than a file within it. The implementation
+    plan's own §5.5.1 requires the fallback token to name an existing
+    *file*, not merely any existing Git object. Found by native Codex
+    review of this PR's own prompt-014 corrective commit, with a real
+    `implementation: [pkg]` fixture confirming the bypass."""
     try:
         result = subprocess.run(
-            ["git", "cat-file", "-e", f"{revision}:{path}"],
+            ["git", "cat-file", "-t", f"{revision}:{path}"],
             cwd=repo_root,
             capture_output=True,
+            text=True,
             timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
         return False
-    return result.returncode == 0
+    return result.returncode == 0 and result.stdout.strip() == "blob"
 
 
 def check_unresolved_references(

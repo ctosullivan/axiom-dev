@@ -94,9 +94,22 @@ promotes `derived.status`.
    first, falling back to the leading-token-before-whitespace-or-`(`
    normalisation only when the structured shape is absent; an entry
    resolving to no path at all is itself a finding. A resolved path is
-   then checked for existence at `consumer_revision` (via
-   `git cat-file -e`), except an `evidence[]` entry with an explicit
-   `pinned_at`, which is checked against that revision instead. **A
+   then checked for existence **as a file** at `consumer_revision`
+   (via `git cat-file -t`, requiring the result to be `blob` —
+   finding, prompt 014, not `git cat-file -e`, which only answers
+   "does any object exist," true for a directory's own tree object
+   too), except an `evidence[]` entry with an explicit `pinned_at`,
+   which is checked against that revision instead. A bare-path
+   reference naming a directory (SS5.5.1's leading-token fallback,
+   §5.5.1's own text requires the token to name an existing *file*)
+   previously passed the `-e` form of this check — but `impacted()`'s
+   path-change matching and the drift gate's obligation diff both
+   compare the extracted path against individual file paths from a
+   Git diff, never a directory, so a change to any file inside that
+   directory produced zero findings anywhere, for as long as the
+   reference kept naming the directory itself. Found by native Codex
+   review of this PR's own prompt-014 corrective commit, with a real
+   `implementation: [pkg]` fixture confirming the bypass. **A
    non-string `implementation[]`/`tests[]` entry** (valid YAML such as
    `implementation: [{}]`) **is itself a finding**, checked before any
    attempt to use the entry as a hashable set member — found by native
