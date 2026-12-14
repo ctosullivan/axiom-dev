@@ -1750,3 +1750,39 @@ Two new regression tests added
 (`test_non_ascii_register_filename_is_not_silently_dropped`,
 `test_non_string_compatibility_target_does_not_crash_transition_detection`).
 Contract rules 10/11 updated. 286/286 tests pass.
+
+## PR A corrective round: native Codex review of commit 7bdc6a2, two findings (2026-12-14)
+
+Native Codex review requested against commit `7bdc6a2`; two findings,
+both confirmed real and fixed:
+
+- **`candidate_head`'s own register location was resolved via
+  `discover_register_root`'s working-tree read** of
+  `knowledge/README.md`. An uncommitted edit to that marker --
+  redirecting `register:` to a different, clean, tracked directory --
+  silently made `run_check_drift` read the wrong, empty directory for
+  `candidate_head`, hiding a genuine finding in the real register
+  entirely; the dirty guard, scoped only to the *selected* directory
+  and scope-manifests, never looked at the real one or the marker file
+  itself. Fixed two ways: `candidate_head`'s own register location is
+  now resolved the same revision-aware way as `merge_base`'s
+  (`resolve_register_relative_at_revision`, never
+  `discover_register_root`), and the discovery marker itself is now a
+  third pathspec in the working-tree dirty guard's own scope, as an
+  independent second safeguard against `api.impacted()`'s own internal
+  working-tree register discovery.
+- **`check_dangling_relationships` hashed `resolved_into`/`resolves`
+  without checking they were strings first.** Valid YAML such as
+  `resolved_into: [B]` is truthy, so `records.get(resolved_into)`
+  raised an uncaught `TypeError` on the unhashable list instead of
+  being reported, crashing `run_check_drift()` entirely. Fixed: a
+  non-string value is now its own `dangling_relationship` finding,
+  checked before the dict lookup.
+
+Three new regression tests added
+(`test_uncommitted_register_redirect_does_not_silently_hide_the_real_register`
+in `tests/test_axiom_knowledge_drift.py`;
+`test_non_string_resolved_into_does_not_crash`,
+`test_non_string_resolves_does_not_crash` in
+`tests/test_axiom_knowledge_integrity.py`). Contract rules 10, 15 and
+A.4 updated. 289/289 tests pass.

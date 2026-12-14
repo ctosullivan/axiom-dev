@@ -1076,6 +1076,38 @@ class CandidateHeadIsRevisionAwareTests(DriftTestCase):
         with self.assertRaises(drift.RevisionError):
             drift.run_check_drift(str(self.repo), base, head)
 
+    def test_uncommitted_register_redirect_does_not_silently_hide_the_real_register(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit 7bdc6a2): resolving the candidate's own register
+        location via `discover_register_root`'s working-tree read of
+        `knowledge/README.md` meant an UNCOMMITTED edit to that marker
+        -- redirecting `register:` to a different, clean, tracked
+        directory -- silently made `run_check_drift` read the wrong
+        (empty) directory for `candidate_head`, hiding the real
+        register's own genuine finding entirely, while the dirty guard
+        (scoped only to the selected register directory and
+        scope-manifests) never even looked at the directory that was
+        actually clean, nor at the marker file itself. Fixed two ways:
+        the candidate's register location is now resolved the same
+        revision-aware way as the base side (ignoring the dirty
+        marker's redirect entirely), and the marker file itself is now
+        in the dirty guard's own scope, so this must fail closed."""
+        other_register = self.repo / "dev-docs" / "other-register"
+        other_register.mkdir(parents=True)
+        (other_register / ".gitkeep").write_text("", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "add a second, unrelated, clean tracked directory")
+
+        sup.write_claim(self.repo, "LK-D-072", implementation=[], tests=[], compatibility_target="latest")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+
+        readme_path = self.repo / "knowledge" / "README.md"
+        original = readme_path.read_text(encoding="utf-8")
+        readme_path.write_text(original + "register: dev-docs/other-register\n", encoding="utf-8")  # uncommitted redirect
+
+        with self.assertRaises(drift.RevisionError):
+            drift.run_check_drift(str(self.repo), self.base, head)
+
     def test_unrelated_ignored_files_elsewhere_do_not_false_positive(self):
         """The `--ignored` scan is scoped to the register directory and
         knowledge/scope-manifests/ only -- an ordinary, unrelated

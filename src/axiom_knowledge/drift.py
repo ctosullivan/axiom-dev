@@ -27,7 +27,6 @@ from .discovery import (
     DEFAULT_REGISTER_RELATIVE_PATH,
     MARKER_RELATIVE_PATH,
     _REGISTER_DIRECTIVE_PREFIX,
-    discover_register_root,
     discover_repo_root,
 )
 from .errors import AxiomKnowledgeError, InvalidChangeSpecError
@@ -822,8 +821,6 @@ def run_check_drift(
         raise RevisionError(f"unknown mode '{mode}'; expected one of {_VALID_MODES}")
 
     resolved_repo_root = discover_repo_root(repo_root_arg)
-    register_root = discover_register_root(resolved_repo_root)
-    head_register_relative = str(register_root.relative_to(resolved_repo_root))
 
     merge_base = resolve_revisions(resolved_repo_root, base_ref, candidate_head, mode=mode)
     resolved_candidate_head = _resolve(resolved_repo_root, candidate_head)
@@ -831,12 +828,27 @@ def run_check_drift(
         raise RevisionError(f"candidate_head '{candidate_head}' does not resolve in this repository")
 
     # The register's own location (`knowledge/README.md`'s `register:`
-    # directive) is resolved independently at merge_base -- reusing
-    # candidate_head's own location for both would silently return an
-    # empty base register whenever a candidate PR also relocates the
-    # register, making a genuinely removed claim invisible to the
-    # obligation diff below. Found by native Codex review of PR #12,
-    # commit 625054b, with a real fixture.
+    # directive) is resolved independently at EACH revision, via
+    # `resolve_register_relative_at_revision`'s own revision-aware
+    # `git show` -- never `discover_register_root`'s working-tree read,
+    # for either side. Reusing candidate_head's own location for both
+    # would silently return an empty base register whenever a candidate
+    # PR also relocates the register, making a genuinely removed claim
+    # invisible to the obligation diff below (native Codex review of
+    # PR #12, commit 625054b). Resolving the HEAD side from the working
+    # tree at all (the original approach) has its own, separate failure
+    # mode: an uncommitted edit to `knowledge/README.md` redirects
+    # discovery to a different directory than the one actually
+    # committed at `candidate_head`, which this function's own
+    # `load_register_index_at_revision` call then silently reads
+    # instead of the real register -- found by native Codex review of
+    # this PR's own prompt-013 corrective round (commit 7bdc6a2), with
+    # a real fixture redirecting the marker, uncommitted, to another
+    # clean, tracked directory. Resolving both sides this same
+    # revision-aware way removes the working tree from this decision
+    # entirely, rather than trying to detect every way the marker could
+    # diverge from its own committed state.
+    head_register_relative = resolve_register_relative_at_revision(resolved_repo_root, resolved_candidate_head)
     base_register_relative = resolve_register_relative_at_revision(resolved_repo_root, merge_base)
 
     head_index = load_register_index_at_revision(resolved_repo_root, resolved_candidate_head, head_register_relative)
@@ -866,13 +878,16 @@ def run_check_drift(
             "candidate_head that is not actually checked out -- check out "
             "candidate_head explicitly before invoking check-drift"
         )
-    if _working_tree_is_dirty(resolved_repo_root, head_register_relative, SCOPE_MANIFEST_SUBDIR):
+    if _working_tree_is_dirty(resolved_repo_root, head_register_relative, SCOPE_MANIFEST_SUBDIR, MARKER_RELATIVE_PATH):
         raise RevisionError(
             "working tree has an uncommitted, untracked or ignored change under "
-            f"'{head_register_relative}' or '{SCOPE_MANIFEST_SUBDIR}'; api.impacted() "
-            "reads both directly off disk and cannot be evaluated safely against a "
-            "dirty working tree, even when HEAD itself matches candidate_head -- "
-            "commit or discard local changes before invoking check-drift"
+            f"'{head_register_relative}', '{SCOPE_MANIFEST_SUBDIR}' or "
+            f"'{MARKER_RELATIVE_PATH}'; api.impacted() reads the register and "
+            "scope-manifests directly off disk via its own working-tree "
+            f"discovery of '{MARKER_RELATIVE_PATH}', and cannot be evaluated "
+            "safely against a dirty working tree, even when HEAD itself matches "
+            "candidate_head -- commit or discard local changes before invoking "
+            "check-drift"
         )
 
     dispositions, obligation_findings = _load_dispositions_at_revision(resolved_repo_root, resolved_candidate_head)

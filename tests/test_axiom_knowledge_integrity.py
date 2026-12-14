@@ -150,6 +150,35 @@ class DanglingRelationshipTests(IntegrityTestCase):
         sup.write_claim(self.repo, "LK-COMPAT-X-023")
         self.assertEqual(integrity.check_dangling_relationships(self.load()), [])
 
+    def test_non_string_resolved_into_does_not_crash(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit 7bdc6a2): valid YAML such as
+        `resolved_into: [B]` is truthy, so `records.get(resolved_into)`
+        hashed an unhashable list and raised an uncaught TypeError
+        instead of being reported."""
+        path = self.register_root / "LK-COMPAT-X-024.yaml"
+        path.write_text(
+            "id: LK-COMPAT-X-024\narea: parser.example\nkind: compatible\n"
+            "resolved_into: [LK-COMPAT-X-025]\n",
+            encoding="utf-8",
+        )
+        _run_git(self.repo, "add", "-A")
+        _run_git(self.repo, "commit", "-q", "-m", "add non-string resolved_into")
+        findings = integrity.check_dangling_relationships(self.load())  # must not raise
+        self.assertTrue(any(f.get("claim_id") == "LK-COMPAT-X-024" and f.get("direction") == "resolved_into" for f in findings))
+
+    def test_non_string_resolves_does_not_crash(self):
+        path = self.register_root / "LK-COMPAT-X-026.yaml"
+        path.write_text(
+            "id: LK-COMPAT-X-026\narea: parser.example\nkind: compatible\n"
+            "resolves: {bad: mapping}\n",
+            encoding="utf-8",
+        )
+        _run_git(self.repo, "add", "-A")
+        _run_git(self.repo, "commit", "-q", "-m", "add non-string resolves")
+        findings = integrity.check_dangling_relationships(self.load())  # must not raise
+        self.assertTrue(any(f.get("claim_id") == "LK-COMPAT-X-026" and f.get("direction") == "resolves" for f in findings))
+
 
 class UnresolvedReferenceTests(IntegrityTestCase):
     """AC29-AC31, AC44-AC45 -- real paths must actually exist in the

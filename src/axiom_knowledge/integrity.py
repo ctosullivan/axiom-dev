@@ -90,7 +90,23 @@ def check_dangling_relationships(index: RegisterIndex) -> list[dict]:
 
     for claim_id, native in sorted(records.items()):
         resolved_into = native.get("resolved_into")
-        if resolved_into:
+        if resolved_into and not isinstance(resolved_into, str):
+            # Valid YAML such as `resolved_into: [B]` or a mapping is
+            # truthy, so `records.get(resolved_into)` below would hash
+            # an unhashable value and raise an uncaught TypeError
+            # instead of being reported -- found by native Codex review
+            # of this PR's own prompt-013 corrective round (commit
+            # 7bdc6a2), with a real `resolved_into: [B]` fixture.
+            findings.append(
+                {
+                    "check": "dangling_relationship",
+                    "direction": "resolved_into",
+                    "claim_id": claim_id,
+                    "target": resolved_into,
+                    "reason": f"resolved_into is not a string (got {type(resolved_into).__name__}: {resolved_into!r})",
+                }
+            )
+        elif resolved_into:
             target = records.get(resolved_into)
             if target is None:
                 findings.append(
@@ -117,7 +133,17 @@ def check_dangling_relationships(index: RegisterIndex) -> list[dict]:
                 )
 
         resolves = native.get("resolves")
-        if resolves:
+        if resolves and not isinstance(resolves, str):
+            findings.append(
+                {
+                    "check": "dangling_relationship",
+                    "direction": "resolves",
+                    "claim_id": claim_id,
+                    "target": resolves,
+                    "reason": f"resolves is not a string (got {type(resolves).__name__}: {resolves!r})",
+                }
+            )
+        elif resolves:
             target = records.get(resolves)
             if target is None:
                 findings.append(

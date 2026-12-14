@@ -47,7 +47,15 @@ promotes `derived.status`.
    whose own reciprocal field doesn't name the claim back, is a
    finding either way) and scans every `related:` entry for existence
    only — `related` is an explicit, one-directional annotation, never
-   required to be reciprocal.
+   required to be reciprocal. **A non-string `resolved_into`/`resolves`
+   value** (valid YAML such as `resolved_into: [B]` or a mapping) **is
+   itself a finding**, checked before the value is ever used as a
+   dict key — found by native Codex review of this PR's own
+   prompt-013 corrective round (commit `7bdc6a2`): the unguarded
+   version hashed an unhashable list/mapping and raised an uncaught
+   `TypeError` instead of reporting it, the same class of gap check
+   A.5 (`check_unresolved_references`) already guards against for
+   `implementation[]`/`tests[]`.
 5. **`check_unresolved_references`** is unconditional, independent of
    whether any claim is otherwise impacted by a given change set. For
    every `implementation[]`/`tests[]` entry and every Ledgerkit-local
@@ -178,18 +186,35 @@ without redesign:
     signature reads the working tree by construction, and is not
     duplicated here to give it one) — its two remaining working-tree
     reads (the register, and `knowledge/scope-manifests/`) are what
-    rule 15 below still guards. **The register's own location is resolved independently
-    at each revision** (`resolve_register_relative_at_revision`,
+    rule 15 below still guards. **The register's own location is
+    resolved independently at each revision, for BOTH `merge_base` and
+    `candidate_head`** (`resolve_register_relative_at_revision`,
     reading `knowledge/README.md`'s `register:` directive via `git
     show` at that specific revision), never assumed to be the same
-    path at `merge_base` as at `candidate_head` — found necessary by
-    native Codex review of PR #12, commit `625054b`: reusing
-    `candidate_head`'s own register location for the `merge_base`
-    snapshot silently returned an empty base register whenever a
-    candidate also relocated the register, making a genuinely removed
-    claim invisible to rule 13's obligation diff entirely (the
-    historical lookup pointed at the wrong directory and simply found
-    nothing there).
+    path at `merge_base` as at `candidate_head`, and **never resolved
+    via `discover_register_root`'s working-tree read for either
+    side**. Two distinct findings drove this:
+    - Found necessary by native Codex review of PR #12, commit
+      `625054b`: reusing `candidate_head`'s own register location for
+      the `merge_base` snapshot silently returned an empty base
+      register whenever a candidate also relocated the register,
+      making a genuinely removed claim invisible to rule 13's
+      obligation diff entirely (the historical lookup pointed at the
+      wrong directory and simply found nothing there).
+    - Found by native Codex review of this PR's own prompt-013
+      corrective round (commit `7bdc6a2`): resolving `candidate_head`'s
+      own side from the working tree at all meant an **uncommitted**
+      edit to `knowledge/README.md` (redirecting `register:` to a
+      different, clean, tracked directory) silently made this
+      function read the wrong, empty directory for `candidate_head`
+      itself, hiding a genuine finding in the real register entirely —
+      with the dirty guard (rule 15), at the time scoped only to the
+      *selected* register directory, never even looking at the real
+      one, nor at the marker file itself. Resolving `candidate_head`'s
+      side the same revision-aware way as `merge_base`'s removes the
+      working tree from this decision entirely, and rule 15's own
+      scope now additionally includes the marker file itself as a
+      second, independent safeguard.
 11. Calls, unconditionally and independently of one another's result:
     checks A.1–A.5 above (against `candidate_head`); `api.impacted()`
     (against the built change records); a **direct**
@@ -400,15 +425,24 @@ without redesign:
     directories specifically (rather than scanning the whole working
     tree) so an ordinary, unrelated ignored build artifact elsewhere in
     the repository (`__pycache__/`, `.pytest_cache/`) does not make
-    this guard spuriously fail closed. Disposition sidecars are **not**
-    in scope here — rule 10 made them fully revision-aware, so an
-    uncommitted or ignored sidecar is simply absent from the gate's
-    view, never something this guard needs to catch. The one remaining
-    deliberate exclusion is `events.EVENTS_RELATIVE_PATH`
-    (`.axiom-local/events.jsonl`), the by-design local event-log side
-    effect every prior `get`/`find`/`impacted` call writes — treating
-    it as "dirty" would make every `check-drift` call after the first
-    one in a given checkout spuriously fail closed.
+    this guard spuriously fail closed. **The discovery marker itself
+    (`discovery.MARKER_RELATIVE_PATH`, `knowledge/README.md`) is a
+    third scoped pathspec**, added after native Codex review of this
+    PR's own prompt-013 corrective round (commit `7bdc6a2`): although
+    rule 10 now resolves `candidate_head`'s own register location
+    without reading the marker from the working tree at all,
+    `api.impacted()`'s own internal register discovery still does —
+    an uncommitted edit to the marker is caught here as a second,
+    independent safeguard, regardless of where it happens to redirect
+    to. Disposition sidecars are **not** in scope here — rule 10 made
+    them fully revision-aware, so an uncommitted or ignored sidecar is
+    simply absent from the gate's view, never something this guard
+    needs to catch. The one remaining deliberate exclusion is
+    `events.EVENTS_RELATIVE_PATH` (`.axiom-local/events.jsonl`), the
+    by-design local event-log side effect every prior
+    `get`/`find`/`impacted` call writes — treating it as "dirty" would
+    make every `check-drift` call after the first one in a given
+    checkout spuriously fail closed.
 16. **Disposition schema integrity** (finding D, prompt 013), each its
     own named finding, never a silent `continue`, overwrite, or
     uncaught exception:
