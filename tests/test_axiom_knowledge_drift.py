@@ -427,6 +427,42 @@ class DispositionSchemaIntegrityTests(DriftTestCase):
         self.assertTrue(any(f.get("claim_id") == "LK-D-052" and f.get("check") != "malformed_disposition" for f in report.obligation_findings))
 
 
+class MalformedDispositionFieldRegressionMatrixTests(DriftTestCase):
+    """Prompt 014's own required "small table-driven regression matrix
+    covering existing ... disposition field types, including ...
+    invalid blob hashes and incomplete transition structures" -- each
+    case must be reported as `malformed_disposition`, never silently
+    treated as an ordinary "doesn't cover this finding" mismatch (which
+    an unguarded `==` comparison against a non-string/incomplete value
+    would otherwise produce, indistinguishably from a genuinely
+    unreviewed finding)."""
+
+    _CASES = [
+        ("before_blob_int", {"acknowledged_paths": [{"path": "pkg/x.py", "reviewed_before_blob": 12345, "reviewed_after_blob": "deadbeef"}]}),
+        ("after_blob_list", {"acknowledged_paths": [{"path": "pkg/x.py", "reviewed_before_blob": "deadbeef", "reviewed_after_blob": ["deadbeef"]}]}),
+        ("before_blob_empty_string", {"acknowledged_paths": [{"path": "pkg/x.py", "reviewed_before_blob": "", "reviewed_after_blob": "deadbeef"}]}),
+        ("transition_missing_to", {"acknowledged_upstream_transition": {"from": "1.0"}}),
+        ("transition_missing_from", {"acknowledged_upstream_transition": {"to": "2.0"}}),
+        ("transition_empty_from", {"acknowledged_upstream_transition": {"from": "", "to": "2.0"}}),
+        ("transition_non_string_to", {"acknowledged_upstream_transition": {"from": "1.0", "to": 2}}),
+    ]
+
+    def test_malformed_disposition_field_matrix(self):
+        for name, fields in self._CASES:
+            with self.subTest(case=name):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                repo = sup.make_repo(Path(tmp.name))
+                claim_id = f"LK-MATRIX-{name.upper()}"
+                sup.write_claim(repo, claim_id, implementation=[], tests=[])
+                sup.write_disposition(repo, claim_id, **fields)
+                report = drift.run_check_drift(str(repo), "HEAD", "HEAD")  # must not raise
+                self.assertTrue(
+                    any(f.get("check") == "malformed_disposition" and f.get("claim_id") == claim_id for f in report.obligation_findings),
+                    f"{name}: expected this shape to be reported malformed, was accepted silently: {report.obligation_findings}",
+                )
+
+
 class ObligationTypeBindingTests(DriftTestCase):
     """Finding B, prompt 013: a disposition's `acknowledged_paths` entry
     must name the specific obligation type it was reviewed against
@@ -543,7 +579,7 @@ class ObligationTypeBindingTests(DriftTestCase):
         sup.write_disposition(
             self.repo, "LK-D-065",
             acknowledged_paths=[{
-                "path": "pkg/dep4.py", "obligation": "removed_dependency",
+                "path": "pkg/dep4.py", "obligation": "removed_dependency", "field": "implementation",
                 "reviewed_before_blob": blob, "reviewed_after_blob": blob,
             }],
         )
@@ -585,6 +621,82 @@ class ObligationTypeBindingTests(DriftTestCase):
         )
         report = drift.run_check_drift(str(self.repo), base, "HEAD")
         self.assertTrue(any(f.get("check") == "malformed_disposition" and f.get("claim_id") == "LK-D-067" for f in report.obligation_findings))
+
+    def test_removed_dependency_missing_field_is_malformed(self):
+        """Prompt 014: a `removed_dependency` entry naming no `field` at
+        all cannot bind to any specific reference relationship -- must
+        be reported, not silently treated as covering every field."""
+        sup.write_claim(self.repo, "LK-D-068", implementation=["pkg/dep7.py:func"], tests=[])
+        _commit_file(self.repo, "pkg/dep7.py", "def func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        blob = sup.git_blob(self.repo, base, "pkg/dep7.py")
+        sup.write_claim(self.repo, "LK-D-068", implementation=[], tests=[], commit=True)
+        sup.write_disposition(
+            self.repo, "LK-D-068",
+            acknowledged_paths=[{
+                "path": "pkg/dep7.py", "obligation": "removed_dependency",
+                "reviewed_before_blob": blob, "reviewed_after_blob": blob,
+            }],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertTrue(any(f.get("check") == "malformed_disposition" and f.get("claim_id") == "LK-D-068" for f in report.obligation_findings))
+
+    def test_removed_dependency_disposition_does_not_cover_a_different_fields_relationship_on_the_same_path(self):
+        """Prompt 014's own reproduced finding: a claim's `implementation`
+        and `tests` fields can both name the same underlying file as two
+        distinct, separately-removable reference relationships
+        (extract_dependency_paths's (field, path) pairing). A disposition
+        that names `field: implementation` must never also clear the
+        `tests` field's own, separately unreviewed removal on that same
+        path -- reproduced as a real counterexample before this fix
+        existed (one disposition entry with no `field` cleared both)."""
+        sup.write_claim(
+            self.repo, "LK-D-069",
+            implementation=["pkg/shared.py:func"], tests=["pkg/shared.py::test_func"],
+        )
+        _commit_file(self.repo, "pkg/shared.py", "def func(): pass\n\ndef test_func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        blob = sup.git_blob(self.repo, base, "pkg/shared.py")
+        sup.write_claim(self.repo, "LK-D-069", implementation=[], tests=[], commit=True)
+        sup.write_disposition(
+            self.repo, "LK-D-069",
+            acknowledged_paths=[{
+                "path": "pkg/shared.py", "obligation": "removed_dependency", "field": "implementation",
+                "reviewed_before_blob": blob, "reviewed_after_blob": blob,
+            }],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        findings = [f for f in report.obligation_findings if f.get("claim_id") == "LK-D-069"]
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["check"], "removed_dependency")
+        self.assertEqual(findings[0]["field"], "tests")
+
+    def test_removed_dependency_disposition_covering_both_fields_clears_both(self):
+        """Positive case: once each field's own relationship is
+        separately reviewed and acknowledged, both clear."""
+        sup.write_claim(
+            self.repo, "LK-D-070",
+            implementation=["pkg/shared2.py:func"], tests=["pkg/shared2.py::test_func"],
+        )
+        _commit_file(self.repo, "pkg/shared2.py", "def func(): pass\n\ndef test_func(): pass\n")
+        base = sup.git_rev_parse(self.repo, "HEAD")
+        blob = sup.git_blob(self.repo, base, "pkg/shared2.py")
+        sup.write_claim(self.repo, "LK-D-070", implementation=[], tests=[], commit=True)
+        sup.write_disposition(
+            self.repo, "LK-D-070",
+            acknowledged_paths=[
+                {
+                    "path": "pkg/shared2.py", "obligation": "removed_dependency", "field": "implementation",
+                    "reviewed_before_blob": blob, "reviewed_after_blob": blob,
+                },
+                {
+                    "path": "pkg/shared2.py", "obligation": "removed_dependency", "field": "tests",
+                    "reviewed_before_blob": blob, "reviewed_after_blob": blob,
+                },
+            ],
+        )
+        report = drift.run_check_drift(str(self.repo), base, "HEAD")
+        self.assertEqual([f for f in report.obligation_findings if f.get("claim_id") == "LK-D-070"], [])
 
 
 class RegisterWideScanTests(DriftTestCase):
@@ -791,7 +903,9 @@ class SquashRebaseTests(DriftTestCase):
         after_blob = sup.git_blob(self.repo, feature_head, "pkg/mod.py")
         sup.write_disposition(
             self.repo, "LK-D-018",
-            acknowledged_paths=[{"path": "pkg/mod.py", "reviewed_before_blob": None, "reviewed_after_blob": after_blob}],
+            # "absent" (the established sentinel, not Python None) --
+            # pkg/mod.py does not exist yet at main_before.
+            acknowledged_paths=[{"path": "pkg/mod.py", "reviewed_before_blob": "absent", "reviewed_after_blob": after_blob}],
             commit=False,
         )
         sup.run_git(self.repo, "add", "-A")

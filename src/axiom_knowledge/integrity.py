@@ -77,6 +77,28 @@ def check_source_revisions(index: RegisterIndex) -> list[dict]:
             else:
                 reason = "upstream.compatibility_target is the literal string latest"
             findings.append({"check": "source_revision", "claim_id": claim_id, "reason": reason})
+
+        # `upstream.project` must also be a non-empty string: a
+        # malformed value here (e.g. `project: 42`) does not crash
+        # anything downstream (`load_register` already rejects a
+        # non-mapping `upstream` block entirely), but
+        # `detect_upstream_changes` (drift.py) round-trips `project`
+        # through string interpolation for its own findings while
+        # `run_check_drift`'s per-claim matching compares the native,
+        # un-interpolated value -- a non-string project silently
+        # mismatches the two and the claim is skipped from its own
+        # transition's group, with no finding raised anywhere at all.
+        # Found during the prompt-014 malformed-input regression
+        # matrix, with a real `upstream.project: 42` fixture showing a
+        # genuine, undisposed compatibility_target bump produce zero
+        # findings.
+        project = (native.get("upstream") or {}).get("project")
+        if not project or not isinstance(project, str):
+            reason = (
+                "upstream.project is missing" if not project
+                else f"upstream.project is not a string (got {type(project).__name__}: {project!r})"
+            )
+            findings.append({"check": "source_revision", "claim_id": claim_id, "reason": reason})
     return findings
 
 
@@ -169,19 +191,36 @@ def check_dangling_relationships(index: RegisterIndex) -> list[dict]:
                     }
                 )
 
-        for related_id in native.get("related") or []:
-            if not isinstance(related_id, str):
-                continue
-            if related_id not in records:
-                findings.append(
-                    {
-                        "check": "dangling_relationship",
-                        "direction": "related",
-                        "claim_id": claim_id,
-                        "target": related_id,
-                        "reason": f"related target '{related_id}' does not exist",
-                    }
-                )
+        related_field = native.get("related")
+        if related_field is not None and not isinstance(related_field, list):
+            # Same class as resolved_into/resolves above: `related: 42`
+            # is truthy, so `for x in 42 or []` raised an uncaught
+            # TypeError instead of being reported -- found during the
+            # prompt-014 malformed-input regression matrix, with a real
+            # `related: 42` fixture.
+            findings.append(
+                {
+                    "check": "dangling_relationship",
+                    "direction": "related",
+                    "claim_id": claim_id,
+                    "target": related_field,
+                    "reason": f"related is not a list (got {type(related_field).__name__}: {related_field!r})",
+                }
+            )
+        else:
+            for related_id in related_field or []:
+                if not isinstance(related_id, str):
+                    continue
+                if related_id not in records:
+                    findings.append(
+                        {
+                            "check": "dangling_relationship",
+                            "direction": "related",
+                            "claim_id": claim_id,
+                            "target": related_id,
+                            "reason": f"related target '{related_id}' does not exist",
+                        }
+                    )
 
     return findings
 

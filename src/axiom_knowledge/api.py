@@ -228,7 +228,13 @@ def related(repo_root: str | None, claim_id: str, task_id: str | None = None) ->
         raise
 
     linked_ids: list[str] = []
-    for related_id in native.get("related") or []:
+    related_field = native.get("related")
+    # A malformed enclosing `related` field (e.g. `related: 42`) is truthy,
+    # so `for x in 42 or []` raised an uncaught TypeError instead of simply
+    # yielding no linked ids -- found during the prompt-014 malformed-input
+    # regression matrix. Reporting the malformed shape is
+    # check_dangling_relationships's job, not this read-only API's.
+    for related_id in related_field if isinstance(related_field, list) else []:
         if isinstance(related_id, str):
             linked_ids.append(related_id)
     for field_name in ("resolved_into", "resolves"):

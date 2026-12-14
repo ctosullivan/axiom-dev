@@ -179,6 +179,61 @@ class DanglingRelationshipTests(IntegrityTestCase):
         findings = integrity.check_dangling_relationships(self.load())  # must not raise
         self.assertTrue(any(f.get("claim_id") == "LK-COMPAT-X-026" and f.get("direction") == "resolves" for f in findings))
 
+    def test_non_list_related_field_does_not_crash(self):
+        """Prompt 014's own malformed-input matrix: `related: 42` is
+        truthy, so `for x in 42 or []` raised an uncaught TypeError
+        instead of being reported -- the same class already guarded for
+        resolved_into/resolves above, found to still be open for
+        `related` itself."""
+        path = self.register_root / "LK-COMPAT-X-027.yaml"
+        path.write_text(
+            "id: LK-COMPAT-X-027\narea: parser.example\nkind: compatible\nrelated: 42\n",
+            encoding="utf-8",
+        )
+        _run_git(self.repo, "add", "-A")
+        _run_git(self.repo, "commit", "-q", "-m", "add non-list related")
+        findings = integrity.check_dangling_relationships(self.load())  # must not raise
+        self.assertTrue(any(f.get("claim_id") == "LK-COMPAT-X-027" and f.get("direction") == "related" for f in findings))
+
+
+class MalformedFieldRegressionMatrixTests(IntegrityTestCase):
+    """Prompt 014's own required "small table-driven regression matrix
+    covering existing register and disposition field types" -- one
+    entry per malformed register-field shape, each asserting a
+    structured diagnostic is produced, never a crash and never a
+    silent pass."""
+
+    _CASES = [
+        ("related_int", "related: 42\n", "check_dangling_relationships", "related"),
+        ("related_mapping", "related: {bad: mapping}\n", "check_dangling_relationships", "related"),
+        ("upstream_project_int", "upstream:\n  project: 42\n  compatibility_target: '1.0'\n", "check_source_revisions", None),
+        ("upstream_project_missing", "upstream:\n  compatibility_target: '1.0'\n", "check_source_revisions", None),
+        ("upstream_project_empty", "upstream:\n  project: ''\n  compatibility_target: '1.0'\n", "check_source_revisions", None),
+    ]
+
+    def test_malformed_field_matrix(self):
+        for name, extra_yaml, check_name, direction in self._CASES:
+            with self.subTest(case=name):
+                claim_id = f"LK-MATRIX-{name.upper()}"
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                repo = sup.make_repo(Path(tmp.name))
+                register_root = repo / sup.DEFAULT_REGISTER_RELATIVE
+                path = register_root / f"{claim_id}.yaml"
+                path.write_text(
+                    f"id: {claim_id}\narea: parser.example\nkind: compatible\n{extra_yaml}",
+                    encoding="utf-8",
+                )
+                _run_git(repo, "add", "-A")
+                _run_git(repo, "commit", "-q", "-m", f"add {name} fixture")
+                index = load_register(register_root)
+                check_fn = getattr(integrity, check_name)
+                findings = check_fn(index)  # must not raise
+                matching = [f for f in findings if f.get("claim_id") == claim_id]
+                self.assertTrue(matching, f"{name}: expected a structured finding, got none: {findings}")
+                if direction is not None:
+                    self.assertTrue(any(f.get("direction") == direction for f in matching), name)
+
 
 class UnresolvedReferenceTests(IntegrityTestCase):
     """AC29-AC31, AC44-AC45 -- real paths must actually exist in the

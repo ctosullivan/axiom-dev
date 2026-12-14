@@ -464,8 +464,21 @@ def detect_upstream_changes(base_register: dict, head_register: dict) -> list[di
         # round (commit `0668b65`), with a real fixture changing an
         # existing claim's `compatibility_target` from a string to a
         # mapping.
+        # `project` must also be a string, for the same reason
+        # base_target/head_target already are: `run_check_drift`'s own
+        # per-claim matching (below) compares this value, read fresh
+        # from each claim's native `upstream.project`, against the
+        # exact value recorded here. A non-string project (e.g.
+        # `project: 42`) is reported separately as its own
+        # `source_revision` finding (`check_source_revisions`) -- fail
+        # closed here rather than admit a value whose later string
+        # round-trip (via this finding's own `path` field) no longer
+        # equality-matches the native value the grouping loop reads,
+        # silently skipping the one claim the transition was actually
+        # about. Found during the prompt-014 malformed-input regression
+        # matrix, with a real `upstream.project: 42` fixture.
         if (
-            project
+            project and isinstance(project, str)
             and isinstance(base_target, str) and base_target
             and isinstance(head_target, str) and head_target
             and base_target != head_target
@@ -734,6 +747,19 @@ def _disposition_is_malformed(disposition: dict) -> bool:
             return True
         if "reviewed_before_blob" not in entry or "reviewed_after_blob" not in entry:
             return True
+        # Finding (prompt 014): present but non-string blob hashes
+        # (e.g. `reviewed_before_blob: 12345`) previously passed this
+        # check unreported -- `_disposition_covers_path`'s later
+        # equality test against the real string blob hash would then
+        # simply never match, silently masking a genuinely malformed
+        # sidecar as an ordinary "not yet reviewed" case rather than
+        # reporting the data-entry defect itself. "" is deliberately
+        # also rejected: an empty string can never equal a real,
+        # non-empty Git blob hash either, for the same reason.
+        if not isinstance(entry.get("reviewed_before_blob"), str) or not entry["reviewed_before_blob"]:
+            return True
+        if not isinstance(entry.get("reviewed_after_blob"), str) or not entry["reviewed_after_blob"]:
+            return True
         # Finding B (prompt 013): an entry must name the specific
         # obligation type it was reviewed against, and a "renamed"
         # entry must also bind the rename's own destination identity --
@@ -744,9 +770,38 @@ def _disposition_is_malformed(disposition: dict) -> bool:
             return True
         if obligation == "renamed" and not entry.get("renamed_to"):
             return True
+        # Finding (prompt 014): a single path can carry more than one
+        # distinct reference *relationship* -- e.g. a claim's
+        # `implementation` and `tests` fields both naming the same
+        # file, as different entries, via extract_dependency_paths's
+        # own (field, path) pairing (obligation_diff's `removed_dependency`
+        # findings are keyed on the pair, not the path alone). A
+        # `removed_dependency` entry that names only `path`, never which
+        # field's relationship was actually reviewed, would otherwise
+        # clear every such pair on that path by blob-hash coincidence --
+        # confirmed with a real two-field fixture (prompt 014). Scoped to
+        # `removed_dependency` only: every other obligation type already
+        # reasons about the whole path's content, not a specific field.
+        if obligation == "removed_dependency" and not isinstance(entry.get("field"), str):
+            return True
+        if obligation == "removed_dependency" and entry.get("field") == "":
+            return True
     transition = disposition.get("acknowledged_upstream_transition")
     if transition is not None and not isinstance(transition, dict):
         return True
+    if transition is not None:
+        # Finding (prompt 014): a dict missing `from`/`to` (or with a
+        # non-string/empty value for either) previously passed this
+        # check unreported -- `_disposition_covers_upstream`'s equality
+        # test against the real observed transition would then simply
+        # never match (`None == base_target` is always False), silently
+        # masking an incomplete transition structure as an ordinary
+        # "doesn't cover this transition" case instead of reporting the
+        # structural defect itself.
+        if not isinstance(transition.get("from"), str) or not transition["from"]:
+            return True
+        if not isinstance(transition.get("to"), str) or not transition["to"]:
+            return True
     return False
 
 
@@ -763,13 +818,20 @@ def _disposition_covers_path(
     *,
     expected_obligation: str,
     new_path: str | None = None,
+    expected_field: str | None = None,
 ) -> bool:
     """SS7.3's binding rule, extended by finding B (prompt 013): a
     disposition covers a specific path only if (a) its recorded
     before/after blob hashes match the path's actual blob hashes at
     merge_base/candidate_head -- content, not commit identity -- AND
     (b) the entry's own `obligation` matches `expected_obligation`
-    exactly.
+    exactly. Extended again (prompt 014): when `expected_obligation`
+    is `removed_dependency`, the entry's own `field` must also match
+    `expected_field` exactly -- a path can carry more than one
+    distinct removed reference relationship (e.g. both
+    `implementation` and `tests` naming the same file), and a
+    disposition that never named which one it reviewed must not
+    silently clear the other.
 
     Without (b), a disposition written to acknowledge an ordinary
     content *modification* of a path could, purely by blob-hash
@@ -792,6 +854,8 @@ def _disposition_covers_path(
         if entry.get("obligation", "modified") != expected_obligation:
             continue
         if expected_obligation == "renamed" and entry.get("renamed_to") != new_path:
+            continue
+        if expected_obligation == "removed_dependency" and entry.get("field") != expected_field:
             continue
         expected_before = entry.get("reviewed_before_blob")
         expected_after = entry.get("reviewed_after_blob")
@@ -1119,7 +1183,7 @@ def run_check_drift(
         if finding["check"] == "removed_dependency" and disposition is not None and not _disposition_is_malformed(disposition):
             if _disposition_covers_path(
                 disposition, finding["path"], resolved_repo_root, merge_base, resolved_candidate_head,
-                expected_obligation="removed_dependency",
+                expected_obligation="removed_dependency", expected_field=finding["field"],
             ):
                 if _disposition_is_waiver(disposition):
                     applied_waivers.append({**finding, "waiver_scope": disposition.get("waiver_scope")})

@@ -41,7 +41,24 @@ promotes `derived.status`.
 3. **`check_source_revisions`** requires `upstream.compatibility_target`
    present and not the literal string `"latest"`, for every record
    whose `kind` is not `unsupported` or `unexplained_mismatch` (both
-   legitimately may have nothing yet to pin).
+   legitimately may have nothing yet to pin). **Also requires
+   `upstream.project` present and a non-empty string** (finding,
+   prompt 014): a malformed value here does not crash anything
+   downstream on its own (`load_register` already rejects a
+   non-mapping `upstream` block entirely), but `detect_upstream_changes`
+   (drift.py, rule 11) round-trips `project` through string
+   interpolation for its own findings' `path` field while
+   `run_check_drift`'s per-claim matching compares the native,
+   un-interpolated value — a non-string `project` silently mismatches
+   the two, and the one claim an observed transition was actually
+   about is skipped from its own group with **no finding raised
+   anywhere at all**. Reproduced as a real counterexample: a genuine,
+   undisposed `compatibility_target` bump under `upstream.project: 42`
+   produced zero findings before this fix. `detect_upstream_changes`
+   itself now also requires `project` to be a string before admitting
+   a transition to its result set at all, so the malformed value is
+   reported exactly once, here, rather than silently excluded from
+   both the obligation check and any diagnostic.
 4. **`check_dangling_relationships`** scans `resolved_into`/`resolves`
    in both directions (a target that doesn't exist, or that exists but
    whose own reciprocal field doesn't name the claim back, is a
@@ -81,7 +98,10 @@ promotes `derived.status`.
    prompt-013 corrective round (commit `fa0e719`): `42 or []`
    evaluates to `42` (truthy), so the unguarded loop raised an
    uncaught `TypeError` on the enclosing field itself, not only on a
-   malformed entry inside a genuinely-a-list field.
+   malformed entry inside a genuinely-a-list field. **A non-*list*
+   `related:` field itself** (valid YAML such as `related: 42`) **is
+   also its own finding** (same class, prompt 014, rule 4 above),
+   checked before the field is ever iterated.
 
 All five checks reuse `native_adapter.extract_dependency_paths` for
 path extraction — the same function `impacted()` and the drift gate's
@@ -361,12 +381,46 @@ without redesign:
       `candidate_head`) — otherwise a rename's own obligation reduces
       to exactly a plain deletion's "old path now absent" shape, with
       no way to assert what it was actually renamed *to*.
+    - **For `obligation: "removed_dependency"`, the entry must also
+      carry `field`** (the specific reference field —
+      `"implementation"` or `"tests"` — that `obligation_diff`'s own
+      `(claim_id, field, path)` pairing names), and coverage
+      additionally requires that `field` to equal the finding's own
+      `field` exactly (finding, prompt 014). A single path can be
+      named by more than one of a claim's reference fields at once —
+      e.g. both `implementation` and `tests` naming the same file as
+      two distinct, separately removable relationships — and a
+      disposition entry naming only `path`, never which field's
+      relationship it actually reviewed, would otherwise clear every
+      such pair on that path by blob-hash coincidence alone, including
+      one a reviewer never looked at. Reproduced as a real
+      two-field-same-path counterexample before this fix existed: one
+      disposition entry with no `field` silently cleared both an
+      `implementation` removal and a separate, unreviewed `tests`
+      removal. An entry missing `field`, or whose `field` is not a
+      non-empty string, is itself a `malformed_disposition` finding
+      when its `obligation` is `removed_dependency`.
+    - **`reviewed_before_blob`/`reviewed_after_blob` must each be a
+      non-empty string** (finding, prompt 014) — present-but-wrong-typed
+      (e.g. `reviewed_before_blob: 12345`) previously passed this check
+      unreported, since `_disposition_covers_path`'s later equality
+      test against the real string blob hash would simply never match;
+      that silently masked a genuinely malformed sidecar as an ordinary
+      "not yet reviewed" case rather than reporting the data-entry
+      defect itself. The literal string `"absent"` (never Python
+      `None`) remains the correct sentinel for a path that does not
+      exist on one side of the comparison.
     - `acknowledged_upstream_transition: {from, to}` covers an
       upstream-bump finding only if both values match the transition
       the gate's own diff actually observed for that claim — a
       disposition for one transition never covers a different,
       later, or reversed one, even if it coincidentally ends at the
-      same value.
+      same value. **Both `from` and `to` must be present and
+      non-empty strings** (finding, prompt 014) — an incomplete
+      structure (e.g. `{from: "1.0"}` with no `to`) previously passed
+      this check unreported, for the same reason: the equality test
+      against `None` would simply never match, masking the structural
+      defect as an ordinary "doesn't cover this transition" case.
     - A disposition missing `reviewed_by`/`reviewed_date`/`claim_id`,
       **or whose `disposition` field is anything other than
       `acknowledged`/`waived`** (missing, `rejected`, or any other

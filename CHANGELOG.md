@@ -1829,3 +1829,71 @@ Seven new regression tests added across
 `tests/test_axiom_knowledge_integrity.py` and
 `tests/test_axiom_knowledge_native_adapter.py`. Contract rules 10,
 A.4 and A.5 updated. 296/296 tests pass. See the final report.
+
+### 2026-12-14 — PR A final closeout corrections (prompt 014)
+
+One targeted corrective pass against the independent assessment of
+commit `db30da4` (merge readiness 8.8/10), addressing its four
+residual findings before requesting a final native Codex review and
+proceeding to a merge decision.
+
+- **A `removed_dependency` disposition bound only to `(claim_id,
+  path)`, never to which specific reference *field* was reviewed.** A
+  single claim can name the same file from two distinct fields
+  (`implementation` and `tests`) as two separately removable
+  relationships (`obligation_diff`'s own `(field, path)` pairing); a
+  disposition entry naming only `path`, with matching blob hashes,
+  silently cleared **both** removals even when only one was actually
+  reviewed. Reproduced as a real two-field-same-path counterexample
+  before the fix existed. Fixed: `acknowledged_paths` entries with
+  `obligation: removed_dependency` now also require `field`, checked
+  for an exact match in `_disposition_covers_path`.
+- **Malformed-input regression matrix (table-driven), covering four
+  previously-untested shapes:**
+  - `related: 42` (non-list) crashed `check_dangling_relationships`
+    with an uncaught `TypeError` -- the same class already guarded for
+    `resolved_into`/`resolves`, found to still be open for `related`
+    itself (and in `api.related()`'s own independent iteration of the
+    same field).
+  - `upstream.project: 42` (non-string) did not crash, but silently
+    produced **zero findings** for a genuine, undisposed
+    `compatibility_target` bump: `detect_upstream_changes` admitted
+    the non-string value into its transitions set, then round-tripped
+    it through string interpolation for the finding's own `path`
+    field, while `run_check_drift`'s per-claim matching compared the
+    native, un-interpolated value -- the two no longer compared equal,
+    silently skipping the one claim the transition was actually about.
+    Fixed: `check_source_revisions` now requires `upstream.project`
+    present and a non-empty string; `detect_upstream_changes` now
+    excludes a non-string `project` from its result set entirely,
+    rather than admitting a value its own later consumers cannot
+    reliably match back.
+  - A disposition's `reviewed_before_blob`/`reviewed_after_blob`
+    present but non-string (e.g. an int or list) previously passed
+    `_disposition_is_malformed` unreported -- the later equality test
+    against a real string blob hash would simply never match, masking
+    a genuinely malformed sidecar as an ordinary "not yet reviewed"
+    case.
+  - An `acknowledged_upstream_transition` missing `from` or `to` (or
+    either present but empty/non-string) previously passed the same
+    check unreported, for the same reason.
+  Fixed: each shape is now its own `malformed_disposition`/
+  `dangling_relationship`/`source_revision` finding, never a crash and
+  never a silent pass.
+- **Ledgerkit handoff (`planning/phase-02-stage-2.3-ledgerkit-handoff.md`)
+  §5 extended**: explicit pass-with-valid-disposition and
+  fail-after-a-further-unrelated-change steps added alongside the
+  existing fail-without-disposition step; a real squash-merge-preserves-
+  disposition demonstration added; the push/non-fast-forward scenario
+  now explicitly requires exercising the real GitHub event trigger, not
+  only the underlying CLI primitive. §7's documentation note extended
+  for the new `field` requirement.
+- Documentation reconciled: contract rules 3, 4 and 12 amended;
+  `planning/phase-02-stage-2.3-implementation-plan.md` §9 gained AC50–
+  AC53 for these four findings.
+
+Ten new regression tests added (2 field-binding, 1 non-list `related`,
+and two table-driven matrices -- 5 register-field cases, 7
+disposition-field cases -- each run with `subTest` per case). 302/302
+tests pass. See the final report for independent-review and Codex
+disposition.
