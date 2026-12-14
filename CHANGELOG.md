@@ -1892,8 +1892,27 @@ proceeding to a merge decision.
   `planning/phase-02-stage-2.3-implementation-plan.md` §9 gained AC50–
   AC53 for these four findings.
 
-Ten new regression tests added (2 field-binding, 1 non-list `related`,
+Six new regression tests added (3 field-binding, 1 non-list `related`,
 and two table-driven matrices -- 5 register-field cases, 7
 disposition-field cases -- each run with `subTest` per case). 302/302
-tests pass. See the final report for independent-review and Codex
-disposition.
+tests pass.
+
+**Independent review (Level 2, fresh-context, same operator) of this
+commit found one further real defect**: the `upstream.project`
+validation above was placed *inside* `check_source_revisions`'s
+pre-existing `kind in (unsupported, unexplained_mismatch)` early
+`continue` — an exemption that legitimately applies to
+`compatibility_target` (nothing yet to pin) but was never meant to
+extend to `project` (which upstream a claim is about, independent of
+whether it has been built yet). This reopened the exact "malformed
+`upstream.project` silently produces zero findings for a genuine
+transition" gap this same finding was added to close, for this one
+`kind` subset — reproduced live: a `kind: unsupported` claim with
+`project: 42` and a real `compatibility_target` bump from `1.0` to
+`2.0` produced zero findings anywhere, identical to the pre-fix
+defect. Fixed by moving the `project` check outside the kind-based
+exemption, so it applies unconditionally while the
+`compatibility_target` exemption itself is untouched. Two more
+regression tests added (one direct, one table-driven across all three
+`kind` values via `subTest`). 304/304 tests pass. See the final
+report for independent-review and Codex disposition.

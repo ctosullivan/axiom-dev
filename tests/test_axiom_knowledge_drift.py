@@ -761,6 +761,36 @@ class RegisterWideScanTests(DriftTestCase):
         report = drift.run_check_drift(str(self.repo), base, "HEAD")  # must not raise
         self.assertTrue(any(f.get("check") == "source_revision" and f.get("claim_id") == "LK-D-054" for f in report.integrity_findings), report.integrity_findings)
 
+    def test_non_string_project_excluded_from_transition_detection_not_silently_admitted(self):
+        """Prompt 014's own finding, and the gap independent review then
+        found in the first attempt to fix it: a non-string
+        `upstream.project` (e.g. `project: 42`) must not silently
+        admit a genuine `compatibility_target` bump into
+        `detect_upstream_changes`'s result set, and must be reported by
+        `check_source_revisions` regardless of `kind` (never only for
+        an ordinary `kind: compatible` claim -- the first fix's own
+        check lived inside the `compatibility_target`-only kind
+        exemption, reopening this exact silent-zero-findings gap for
+        `kind: unsupported`/`unexplained_mismatch` claims)."""
+        for kind in ("compatible", "unsupported", "unexplained_mismatch"):
+            with self.subTest(kind=kind):
+                claim_id = f"LK-D-055-{kind}"
+                sup.write_claim(self.repo, claim_id, kind=kind, compatibility_target="1.0", implementation=[], tests=[])
+                base = sup.git_rev_parse(self.repo, "HEAD")
+                path = self.repo / sup.DEFAULT_REGISTER_RELATIVE / f"{claim_id}.yaml"
+                raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+                raw["upstream"] = {"project": 42, "compatibility_target": "2.0"}
+                path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+                sup.run_git(self.repo, "add", "-A")
+                sup.run_git(self.repo, "commit", "-q", "-m", f"bump under malformed project, kind={kind}")
+                head = sup.git_rev_parse(self.repo, "HEAD")
+                report = drift.run_check_drift(str(self.repo), base, head)
+                self.assertTrue(report.has_findings, f"kind={kind}: a real, undisposed transition under a malformed project must never produce zero findings")
+                self.assertTrue(
+                    any(f.get("claim_id") == claim_id and "project" in f.get("reason", "") for f in report.integrity_findings),
+                    f"kind={kind}: {report.integrity_findings}",
+                )
+
 
 class MergeBaseAndNonFastForwardTests(DriftTestCase):
     def test_divergent_base_branch_excluded_from_candidate(self):

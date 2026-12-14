@@ -42,8 +42,20 @@ promotes `derived.status`.
    present and not the literal string `"latest"`, for every record
    whose `kind` is not `unsupported` or `unexplained_mismatch` (both
    legitimately may have nothing yet to pin). **Also requires
-   `upstream.project` present and a non-empty string** (finding,
-   prompt 014): a malformed value here does not crash anything
+   `upstream.project` present and a non-empty string, for *every*
+   record regardless of `kind`** — the `unsupported`/
+   `unexplained_mismatch` exemption above is specific to
+   `compatibility_target` (a pin a not-yet-built claim legitimately
+   lacks) and is never extended to `project` (which upstream a claim
+   is about, definitional independent of whether it has been built
+   yet). The first version of this fix placed the `project` check
+   inside that same kind-based exemption, reopening the identical
+   silent-zero-findings gap for that one kind subset — found by
+   independent review of this PR's own prompt-014 corrective commit,
+   with a real `kind: unsupported` + `project: 42` + genuine
+   `compatibility_target` bump counterexample.
+
+   A malformed `project` value does not crash anything
    downstream on its own (`load_register` already rejects a
    non-mapping `upstream` block entirely), but `detect_upstream_changes`
    (drift.py, rule 11) round-trips `project` through string

@@ -61,6 +61,35 @@ def check_source_revisions(index: RegisterIndex) -> list[dict]:
     findings: list[dict] = []
     for claim_id, native in sorted(index.records.items()):
         kind = native.get("kind")
+        # `upstream.project` must be a non-empty string *regardless of
+        # `kind`*: naming which upstream a claim is about is
+        # definitional, not a pin that an `unsupported`/
+        # `unexplained_mismatch` claim could legitimately have nothing
+        # yet to record (that exemption -- below -- is specific to
+        # `compatibility_target`, never extended to `project` itself).
+        # A malformed value here (e.g. `project: 42`) does not crash
+        # anything downstream (`load_register` already rejects a
+        # non-mapping `upstream` block entirely), but
+        # `detect_upstream_changes` (drift.py) round-trips `project`
+        # through string interpolation for its own findings while
+        # `run_check_drift`'s per-claim matching compares the native,
+        # un-interpolated value -- a non-string project silently
+        # mismatches the two and the claim is skipped from its own
+        # transition's group, with no finding raised anywhere at all.
+        # Found during the prompt-014 malformed-input regression
+        # matrix, with a real `upstream.project: 42` fixture; placing
+        # this check inside the `kind`-exemption below (the first
+        # version of this fix) reopened the exact same silent-skip gap
+        # for `kind: unsupported`/`unexplained_mismatch` claims --
+        # found by independent review of this same corrective commit.
+        project = (native.get("upstream") or {}).get("project")
+        if not project or not isinstance(project, str):
+            reason = (
+                "upstream.project is missing" if not project
+                else f"upstream.project is not a string (got {type(project).__name__}: {project!r})"
+            )
+            findings.append({"check": "source_revision", "claim_id": claim_id, "reason": reason})
+
         if kind in _LEGITIMATELY_EMPTY_KINDS:
             continue
         target = (native.get("upstream") or {}).get("compatibility_target")
@@ -76,28 +105,6 @@ def check_source_revisions(index: RegisterIndex) -> list[dict]:
                 reason = f"upstream.compatibility_target is not a string (got {type(target).__name__}: {target!r})"
             else:
                 reason = "upstream.compatibility_target is the literal string latest"
-            findings.append({"check": "source_revision", "claim_id": claim_id, "reason": reason})
-
-        # `upstream.project` must also be a non-empty string: a
-        # malformed value here (e.g. `project: 42`) does not crash
-        # anything downstream (`load_register` already rejects a
-        # non-mapping `upstream` block entirely), but
-        # `detect_upstream_changes` (drift.py) round-trips `project`
-        # through string interpolation for its own findings while
-        # `run_check_drift`'s per-claim matching compares the native,
-        # un-interpolated value -- a non-string project silently
-        # mismatches the two and the claim is skipped from its own
-        # transition's group, with no finding raised anywhere at all.
-        # Found during the prompt-014 malformed-input regression
-        # matrix, with a real `upstream.project: 42` fixture showing a
-        # genuine, undisposed compatibility_target bump produce zero
-        # findings.
-        project = (native.get("upstream") or {}).get("project")
-        if not project or not isinstance(project, str):
-            reason = (
-                "upstream.project is missing" if not project
-                else f"upstream.project is not a string (got {type(project).__name__}: {project!r})"
-            )
             findings.append({"check": "source_revision", "claim_id": claim_id, "reason": reason})
     return findings
 

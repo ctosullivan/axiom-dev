@@ -97,6 +97,34 @@ class SourceRevisionTests(IntegrityTestCase):
         sup.write_claim(self.repo, "LK-COMPAT-X-009", compatibility_target="1.52.4")
         self.assertEqual(integrity.check_source_revisions(self.load()), [])
 
+    def test_malformed_project_not_exempt_for_unsupported_kind(self):
+        """`kind: unsupported`/`unexplained_mismatch` legitimately has
+        nothing yet to pin for `compatibility_target` -- but naming
+        which upstream project a claim is about is definitional, not a
+        pin, and must never share that same exemption. Found by
+        independent review of this PR's own prompt-014 corrective
+        commit: the first version of the `upstream.project` check
+        (integrity.py) was placed inside the pre-existing kind-based
+        early `continue`, reopening exactly the "malformed project
+        silently produces zero findings for a real transition" gap
+        that check was added to close, for this one kind subset."""
+        path = self.register_root / "LK-COMPAT-X-028.yaml"
+        path.write_text(
+            "id: LK-COMPAT-X-028\narea: parser.example\nkind: unsupported\n"
+            "upstream:\n  project: 42\n",
+            encoding="utf-8",
+        )
+        _run_git(self.repo, "add", "-A")
+        _run_git(self.repo, "commit", "-q", "-m", "add unsupported claim with malformed project")
+        findings = integrity.check_source_revisions(self.load())
+        matching = [f for f in findings if f.get("claim_id") == "LK-COMPAT-X-028"]
+        self.assertTrue(matching, "malformed upstream.project must be flagged even under an exempt kind")
+        self.assertTrue(any("project" in f["reason"] for f in matching))
+        # The compatibility_target exemption itself is untouched: no
+        # second, unrelated finding about the (legitimately absent)
+        # compatibility_target.
+        self.assertFalse(any("compatibility_target" in f["reason"] for f in matching))
+
 
 class DanglingRelationshipTests(IntegrityTestCase):
     def test_forward_dangling_resolved_into_missing_target(self):
