@@ -1140,6 +1140,51 @@ class ObligationDiffTests(DriftTestCase):
         report = drift.run_check_drift(str(self.repo), self.base, "HEAD")
         self.assertTrue(any(f.get("check") == "source_revision" and f.get("claim_id") == "LK-D-073" for f in report.integrity_findings), report.integrity_findings)
 
+    def test_register_directive_naming_a_symlink_is_rejected_not_silently_empty(self):
+        """Found by native Codex review of this PR's own prompt-014
+        corrective commit: a `register:` directive naming a real,
+        tracked symlink to the actual register directory (e.g.
+        `register-link -> dev-docs/compat-register`) resolves fine
+        under `discover_register_root`'s working-tree `Path.resolve()`,
+        but `git ls-tree <rev>:<path>` only ever operates on a tree-ish
+        -- given a symlink's own blob, it fails ("not a tree object"),
+        and `_ls_register_files` previously treated that identically to
+        a genuinely empty/nonexistent directory, silently hiding every
+        claim in the real register (here: a claim with an invalid
+        `compatibility_target: latest`) from every check in this
+        module."""
+        sup.write_claim(self.repo, "LK-D-074", implementation=[], tests=[], compatibility_target="latest")
+        (self.repo / "register-link").symlink_to(sup.DEFAULT_REGISTER_RELATIVE)
+        readme_path = self.repo / "knowledge" / "README.md"
+        readme_path.write_text("# Knowledge marker\nregister: register-link\n", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "use a symlinked register directive")
+        with self.assertRaises(drift.RevisionError):
+            drift.run_check_drift(str(self.repo), self.base, "HEAD")
+
+    def test_nonexistent_register_directory_at_a_revision_is_still_legitimately_empty(self):
+        """Control for the above, isolating exactly what changed: a
+        register directory that genuinely does not exist yet at some
+        revision (e.g. an early historical commit before the register
+        was created at all -- `git cat-file -t` fails to resolve the
+        path at all, `returncode != 0`) must remain the existing,
+        by-design empty-register case. Only an existing-but-wrong-type
+        path (the symlink case above, where `cat-file -t` succeeds and
+        reports a non-`tree` type) is newly rejected -- never a path
+        that simply isn't there at all. Exercised directly against
+        `resolve_register_relative_at_revision`/`_ls_register_files`,
+        not the full `run_check_drift` pipeline, to isolate this from
+        `api.impacted()`'s own unrelated, always-working-tree-based
+        register discovery."""
+        readme_path = self.repo / "knowledge" / "README.md"
+        readme_path.write_text("# Knowledge marker\nregister: dev-docs/does-not-exist-yet\n", encoding="utf-8")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "point register: at a path that does not exist")
+        head = sup.git_rev_parse(self.repo, "HEAD")
+        resolved = drift.resolve_register_relative_at_revision(self.repo, head)  # must not raise
+        self.assertEqual(resolved, "dev-docs/does-not-exist-yet")
+        self.assertEqual(drift._ls_register_files(self.repo, head, resolved), [])
+
 
 class CandidateHeadIsRevisionAwareTests(DriftTestCase):
     """Regression for a real finding from this PR's own independent

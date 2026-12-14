@@ -297,6 +297,25 @@ without redesign:
       normalised value that would escape the repository root (`..`,
       or starting with `../`) falls back to the generic default
       location, the same as an empty directive.
+    - Found by native Codex review of this PR's own prompt-014
+      corrective commit: the resolved path must name an actual Git
+      tree at the revision in question, **if it exists at all** — a
+      path that exists but is a blob (a symlink, e.g.
+      `register-link -> dev-docs/compat-register`) is now rejected
+      closed (`RevisionError`), never silently treated as an empty
+      register. `git ls-tree <rev>:<path>` only ever operates on a
+      tree-ish; given a symlink's own blob it fails
+      (`fatal: not a tree object`), and `_ls_register_files` had
+      treated that failure identically to "this directory does not
+      exist at this revision" — a real, by-design empty-register case
+      (e.g. an early historical revision before the register existed
+      at all) that remains unchanged and still correctly yields an
+      empty register, never rejected. Only an *existing*-but-wrong-type
+      path is rejected, checked via `git cat-file -t <rev>:<path>`
+      immediately after normalisation. Reproduced live: a real,
+      tracked symlinked register directive silently produced zero
+      findings for a claim with an invalid `compatibility_target:
+      latest` before this fix.
 11. Calls, unconditionally and independently of one another's result:
     checks A.1–A.5 above (against `candidate_head`); `api.impacted()`
     (against the built change records); a **direct**

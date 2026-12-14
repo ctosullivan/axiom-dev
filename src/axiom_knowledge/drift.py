@@ -345,7 +345,26 @@ def resolve_register_relative_at_revision(repo_root: Path, revision: str) -> str
     would escape the repository root entirely (`..`, or starting with
     `../`) is treated the same as an empty directive -- the generic
     default location -- rather than resolving to a nonsensical
-    out-of-repository path."""
+    out-of-repository path.
+
+    **The resolved path must name an actual Git tree at `revision`, if
+    it exists at all -- a path that exists but is a blob (e.g. a
+    symlink such as `register-link -> dev-docs/compat-register`) is
+    rejected closed, never silently treated as an empty register**
+    (finding, prompt 014). `git ls-tree <rev>:<path>` only ever
+    operates on a tree-ish; given a symlink's own blob, it fails
+    (`fatal: not a tree object`), and `_ls_register_files` previously
+    treated that failure identically to "this directory does not
+    exist at this revision" (a real, by-design empty-register case --
+    e.g. an early historical revision before the register existed at
+    all) -- silently substituting an empty register and bypassing
+    every unconditional integrity check and the historical obligation
+    diff for every claim the real register actually holds. A
+    genuinely absent path (never existed at this revision at all) is
+    still treated as the legitimate empty-register case, unchanged --
+    only an existing-but-wrong-type path is rejected. Found by native
+    Codex review of this PR's own prompt-014 corrective commit, with a
+    real symlinked-register-directory fixture."""
     text_result = _git(repo_root, "show", f"{revision}:{MARKER_RELATIVE_PATH}")
     if text_result.returncode != 0:
         return DEFAULT_REGISTER_RELATIVE_PATH
@@ -358,6 +377,15 @@ def resolve_register_relative_at_revision(repo_root: Path, revision: str) -> str
             normalized = posixpath.normpath(value)
             if normalized in (".", "..") or normalized.startswith("../") or posixpath.isabs(normalized):
                 return DEFAULT_REGISTER_RELATIVE_PATH
+            type_result = _git(repo_root, "cat-file", "-t", f"{revision}:{normalized}")
+            if type_result.returncode == 0 and type_result.stdout.strip() != "tree":
+                raise RevisionError(
+                    f"register: directive at revision '{revision}' names '{normalized}', "
+                    f"which exists but is not a directory (git reports its type as "
+                    f"'{type_result.stdout.strip()}') -- a symlink or other non-tree path "
+                    "cannot be used as a revision-aware register location; point the "
+                    "register: directive directly at the real register directory"
+                )
             return normalized
     return DEFAULT_REGISTER_RELATIVE_PATH
 

@@ -1935,4 +1935,28 @@ rather than patched separately into each comparison site. Two
 regression tests added (one direct unit test on
 `extract_dependency_paths`, one end-to-end `run_check_drift` fixture).
 306/306 tests pass. Contract rule A (`extract_dependency_paths`
-paragraph) updated. See the final report for the full disposition.
+paragraph) updated.
+
+**Native Codex review requested against commit `3855ab8`; one finding,
+confirmed real and fixed.** `resolve_register_relative_at_revision`
+normalised a `register:` directive's value but never checked that the
+resolved path actually names a Git tree at that revision. A directive
+naming a real, tracked symlink to the actual register directory (e.g.
+`register-link -> dev-docs/compat-register`) resolves fine under
+`discover_register_root`'s working-tree `Path.resolve()`, but
+`git ls-tree <rev>:<path>` only ever operates on a tree-ish -- given a
+symlink's own blob, it fails (`fatal: not a tree object`), and
+`_ls_register_files` previously treated that identically to "this
+directory does not exist at this revision" (a real, by-design
+empty-register case for an early historical revision), silently
+hiding every claim in the real register from every unconditional
+integrity check and the historical obligation diff. Reproduced live: a
+real symlinked register directive produced zero findings for a claim
+with an invalid `compatibility_target: latest`. Fixed: the resolved
+path is now checked via `git cat-file -t <rev>:<path>` immediately
+after normalisation; an existing-but-non-tree path raises
+`RevisionError` (exit 2), while a genuinely nonexistent path is
+unchanged (still the legitimate empty case). Two regression tests
+added (the symlink rejection, and an isolated control confirming the
+genuinely-nonexistent case is untouched). 308/308 tests pass. Contract
+rule 10 updated. See the final report for the full disposition.
