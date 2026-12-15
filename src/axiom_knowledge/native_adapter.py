@@ -19,6 +19,8 @@ interpretation is sound, not left as an unexplained implementation detail.
 """
 from __future__ import annotations
 
+import posixpath
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -176,6 +178,21 @@ def _translate_relationship(relationship: str | None) -> tuple[str, str | None, 
 
 def _check_reference_entries(field_name: str, entries, split) -> list[dict]:
     diagnostics: list[dict] = []
+    if entries is not None and not isinstance(entries, list):
+        # Valid YAML such as `implementation: 42` is truthy, so
+        # `entries or []` evaluates to `42`, and iterating it directly
+        # raised an uncaught TypeError instead of being reported --
+        # the same class of gap as `extract_dependency_paths`'s own
+        # fix, above. Found by native Codex review of this PR's own
+        # prompt-013 corrective round (commit fa0e719).
+        diagnostics.append(
+            {
+                "field": field_name,
+                "value": entries,
+                "reason": f"{field_name} is not a list (got {type(entries).__name__}: {entries!r})",
+            }
+        )
+        return diagnostics
     for entry in entries or []:
         if not isinstance(entry, str) or not split["separator"] in entry:
             diagnostics.append(
@@ -224,6 +241,118 @@ def extract_unresolved_references(native: dict) -> list[dict]:
         )
     )
     return diagnostics
+
+
+_LEADING_TOKEN_RE = re.compile(r"^([^\s(]+)")
+
+
+def _leading_token(entry: str) -> str | None:
+    """SS5.5.1's normalisation fallback: the substring up to the first
+    whitespace or '(' character."""
+    match = _LEADING_TOKEN_RE.match(entry)
+    return match.group(1) if match else None
+
+
+def is_ledgerkit_local_token(token: str) -> bool:
+    """SS3f's own exemption, given a concrete determination rule (SS5.5.1):
+    a leading token starting with `ledgerkit/` or `tests/` is a local
+    reference; anything else (a bare URL, a Haskell source citation, a
+    manual-page anchor) is external/narrative, never checked for local
+    existence."""
+    return token.startswith("ledgerkit/") or token.startswith("tests/")
+
+
+def _canonicalize_path(path: str) -> str:
+    """Found by native Codex review of this PR's own prompt-014
+    corrective commit: a repository-relative spelling such as
+    `./pkg/mod.py` is accepted by the unconditional existence check
+    (Git resolves `./`-prefixed tree paths fine) but never equality-
+    matches `pkg/mod.py` as `_diff_name_status`/Git itself always
+    reports it -- `_impacted_for_path_change()`'s literal `!=`
+    comparison (api.py) then silently never fires for that claim, no
+    matter how the referenced file changes. `posixpath.normpath`
+    (never `pathlib.Path.resolve()`, which touches the real
+    filesystem) is applied once, here, at the single shared
+    extraction point every caller already relies on for consistency
+    (per this function's own docstring), rather than patched
+    separately into each of `impacted()`, the drift gate's obligation
+    diff, and the unconditional existence check."""
+    return posixpath.normpath(path)
+
+
+def _resolve_one(entry, separator: str, split) -> tuple[str | None, str | None]:
+    """Returns (path, qualifier). Tries the structured `path<sep>qualifier`
+    shape first (SS3f); falls back to SS5.5.1's leading-token rule only
+    when the structured shape is absent -- never guessing beyond that.
+    This is the **single** extraction rule every caller (integrity checks,
+    `impacted()`, the drift gate's own obligation diff) must share, per
+    independent review's own finding that a second, divergent extraction
+    could produce a false positive on a purely cosmetic reference edit.
+    The returned path is canonicalized (`_canonicalize_path`) so every
+    caller compares the same spelling Git itself reports, regardless of
+    how the reference was originally written."""
+    if isinstance(entry, str) and separator in entry:
+        path, _, qualifier = split(entry, separator)
+        if path and qualifier:
+            return _canonicalize_path(path), qualifier
+    if isinstance(entry, str):
+        token = _leading_token(entry)
+        if token:
+            return _canonicalize_path(token), None
+    return None, None
+
+
+def extract_dependency_paths(native: dict) -> list[dict]:
+    """The single, shared extraction of every local file-level dependency
+    a claim's `implementation[]`/`tests[]`/`evidence[]` fields name, per
+    SS3f (structured shape) and SS5.5.1 (bare-path-plus-commentary
+    normalisation). Returns one dict per entry that resolves to a path at
+    all -- `{"field", "value", "path", "qualifier", "pinned_at"}` --
+    `pinned_at` only ever set for an `evidence[]` entry, `None` otherwise.
+    An entry that resolves to no path is omitted here, not represented
+    with a `None` path -- callers needing the shape-only diagnostic for
+    an unresolvable entry use `extract_unresolved_references` instead."""
+    results: list[dict] = []
+
+    # Each enclosing field, if present at all, must itself be a list
+    # before iterating -- valid YAML such as `implementation: 42` is
+    # truthy (`42 or []` evaluates to `42`), so iterating it directly
+    # raised an uncaught TypeError instead of simply yielding no
+    # extractable dependency from that field, the same way a field
+    # that resolves to no path at all is handled. Found by native
+    # Codex review of this PR's own prompt-013 corrective round
+    # (commit fa0e719), with a real `implementation: 42` fixture.
+    # Reporting a malformed enclosing field as its own finding is this
+    # function's caller's responsibility (`integrity.
+    # check_unresolved_references`), not this shared extraction's own
+    # -- it never raises for any input shape, by design.
+    implementation = native.get("implementation")
+    for entry in implementation if isinstance(implementation, list) else []:
+        path, qualifier = _resolve_one(entry, ":", lambda s, sep: s.rpartition(sep))
+        if path:
+            results.append({"field": "implementation", "value": entry, "path": path, "qualifier": qualifier, "pinned_at": None})
+
+    tests = native.get("tests")
+    for entry in tests if isinstance(tests, list) else []:
+        path, qualifier = _resolve_one(entry, "::", lambda s, sep: s.partition(sep))
+        if path:
+            results.append({"field": "tests", "value": entry, "path": path, "qualifier": qualifier, "pinned_at": None})
+
+    evidence = native.get("evidence")
+    for item in evidence if isinstance(evidence, list) else []:
+        if not isinstance(item, dict):
+            continue
+        ref = item.get("ref")
+        if not isinstance(ref, str):
+            continue
+        token = _leading_token(ref) or ""
+        if not is_ledgerkit_local_token(token):
+            continue  # external/narrative, SS3f's own exemption
+        path, qualifier = _resolve_one(ref, ":", lambda s, sep: s.rpartition(sep))
+        if path:
+            results.append({"field": "evidence", "value": ref, "path": path, "qualifier": qualifier, "pinned_at": item.get("pinned_at")})
+
+    return results
 
 
 @dataclass(frozen=True)
@@ -308,6 +437,24 @@ def translate(native: dict, scope_outcome: ScopeManifestOutcome | None) -> Deriv
         )
 
     if status in ("verified", "final"):
+        # axiom-dev#9 fix: a detected scope-manifest conflict is a stronger,
+        # more specific signal than missing reviewer metadata -- checked
+        # first, so a genuine CONTESTED conflict is never silently
+        # downgraded to UNCERTAIN merely because verified_by/verified_date
+        # also happen to be absent. Confirmed latent against Ledgerkit's
+        # real register (both real verified claims carry both fields, so
+        # this branch was never reached there) prior to this fix.
+        if scope_outcome is not None and scope_outcome.status == "conflict":
+            return DerivedResult(
+                status="CONTESTED",
+                status_basis=scope_outcome.conflict_reason or "scope manifest conflict",
+                mapping_result=mapping_result,
+                mapping_scope=mapping_scope,
+                scope=None,
+                reviewer=reviewer,
+                translation_gap=relationship_gap,
+            )
+
         reviewer_gate_ok = bool(verified_by) and bool(verified_date)
         if not reviewer_gate_ok:
             return DerivedResult(
@@ -316,17 +463,6 @@ def translate(native: dict, scope_outcome: ScopeManifestOutcome | None) -> Deriv
                     f"native status is '{status}' but verified_by/verified_date "
                     "are missing -- treated as missing evidence, not a contradiction"
                 ),
-                mapping_result=mapping_result,
-                mapping_scope=mapping_scope,
-                scope=None,
-                reviewer=reviewer,
-                translation_gap=relationship_gap,
-            )
-
-        if scope_outcome is not None and scope_outcome.status == "conflict":
-            return DerivedResult(
-                status="CONTESTED",
-                status_basis=scope_outcome.conflict_reason or "scope manifest conflict",
                 mapping_result=mapping_result,
                 mapping_scope=mapping_scope,
                 scope=None,

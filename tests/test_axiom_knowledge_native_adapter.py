@@ -16,7 +16,7 @@ import axiom_knowledge_support as sup  # noqa: E402
 
 import axiom_knowledge as ak  # noqa: E402
 from axiom_knowledge.errors import MalformedError, NotFoundError  # noqa: E402
-from axiom_knowledge.native_adapter import extract_unresolved_references  # noqa: E402
+from axiom_knowledge.native_adapter import extract_dependency_paths, extract_unresolved_references  # noqa: E402
 
 
 class StatusMappingTests(unittest.TestCase):
@@ -213,6 +213,34 @@ class RelationshipMappingTests(unittest.TestCase):
         result = ak.get(str(self.repo), "LK-COMPAT-R-008")
         self.assertEqual(result["derived"]["status"], "CONTESTED")
 
+    def test_axiom_dev_9_scope_conflict_takes_precedence_over_missing_reviewer(self):
+        """axiom-dev#9 regression: a detected scope-manifest conflict must
+        surface as CONTESTED even when verified_by/verified_date are also
+        missing -- not silently downgraded to UNCERTAIN as though nothing
+        more than missing evidence were present."""
+        sup.write_claim(
+            self.repo, "LK-COMPAT-R-009", status="verified",
+            verified_by=None, verified_date=None, compatibility_target="1.52.4",
+        )
+        sup.write_scope_manifest(self.repo, "LK-COMPAT-R-009", source_pin="1.52.3")
+        result = ak.get(str(self.repo), "LK-COMPAT-R-009")
+        self.assertEqual(result["derived"]["status"], "CONTESTED")
+        self.assertIn("source_pin", result["derived"]["status_basis"])
+        self.assertIsNone(result["derived"]["scope"])
+
+    def test_axiom_dev_9_fix_is_additive_not_a_blanket_inversion(self):
+        """The companion negative case: missing reviewer metadata with NO
+        scope manifest at all must still return UNCERTAIN, exactly as
+        before the fix -- confirming the precedence change is scoped to the
+        genuine-conflict case only, not a general reordering."""
+        sup.write_claim(
+            self.repo, "LK-COMPAT-R-010", status="verified",
+            verified_by=None, verified_date=None,
+        )
+        result = ak.get(str(self.repo), "LK-COMPAT-R-010")
+        self.assertEqual(result["derived"]["status"], "UNCERTAIN")
+        self.assertIn("verified_by/verified_date", result["derived"]["status_basis"])
+
 
 class MalformedAndDuplicateTests(unittest.TestCase):
     """Malformed native YAML and duplicate identifiers must be reported as
@@ -346,6 +374,56 @@ class UnresolvedReferenceTests(unittest.TestCase):
             "tests": ["tests/test_mod.py::TestClass::test_case"],
         }
         self.assertEqual(extract_unresolved_references(native), [])
+
+    def test_non_list_implementation_field_does_not_crash(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit fa0e719): valid YAML such as `implementation: 42`
+        is truthy (`42 or []` evaluates to `42`), so iterating it
+        directly raised an uncaught TypeError instead of being
+        reported as its own diagnostic."""
+        native = {"implementation": 42, "tests": []}
+        diagnostics = extract_unresolved_references(native)  # must not raise
+        self.assertTrue(any(d["field"] == "implementation" for d in diagnostics))
+
+    def test_non_list_tests_field_does_not_crash(self):
+        native = {"implementation": [], "tests": {"bad": "mapping"}}
+        diagnostics = extract_unresolved_references(native)  # must not raise
+        self.assertTrue(any(d["field"] == "tests" for d in diagnostics))
+
+
+class ExtractDependencyPathsTests(unittest.TestCase):
+    """`extract_dependency_paths` -- the shared extraction `impacted()`,
+    `check_unresolved_references` and the drift gate's obligation diff
+    all use -- must never raise, regardless of input shape."""
+
+    def test_non_list_implementation_field_does_not_crash(self):
+        """Native Codex review of this PR's own prompt-013 corrective
+        round (commit fa0e719): `implementation: 42` crashed this
+        function's own unguarded `for entry in native.get(...) or []`
+        loop with an uncaught TypeError."""
+        native = {"implementation": 42, "tests": [], "evidence": []}
+        self.assertEqual(extract_dependency_paths(native), [])  # must not raise
+
+    def test_non_list_tests_field_does_not_crash(self):
+        native = {"implementation": [], "tests": "not-a-list", "evidence": []}
+        self.assertEqual(extract_dependency_paths(native), [])
+
+    def test_non_list_evidence_field_does_not_crash(self):
+        native = {"implementation": [], "tests": [], "evidence": 1}
+        self.assertEqual(extract_dependency_paths(native), [])
+
+    def test_leading_dot_slash_path_is_canonicalized(self):
+        """Found by native Codex review of this PR's own prompt-014
+        corrective commit: a repository-relative spelling such as
+        `./pkg/mod.py:func` previously extracted literally as
+        `./pkg/mod.py`, which never equality-matches `pkg/mod.py` as
+        Git itself reports it in a diff -- silently bypassing
+        `impacted()`'s own path-change matching for that claim,
+        regardless of how the referenced file changed."""
+        native = {"implementation": ["./pkg/mod.py:func"], "tests": [], "evidence": []}
+        deps = extract_dependency_paths(native)
+        self.assertEqual(len(deps), 1)
+        self.assertEqual(deps[0]["path"], "pkg/mod.py")
 
     def test_get_surfaces_unresolved_reference_diagnostic_not_a_crash(self):
         with tempfile.TemporaryDirectory() as d:

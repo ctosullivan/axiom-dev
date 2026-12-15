@@ -1360,3 +1360,634 @@ marked Completed.
   rename/deletion disposition ambiguity) disclosed explicitly as open
   items for PR A's own contract-first workstream, not fixed this
   round and not silently assumed safe.
+
+## Implementation PR A: Stage 2.3 built (2026-12-13)
+
+Branch `phase-2/stage-2.3-pr-a-integrity-drift`, against merged main
+`3b6ff197`. Full scope from `planning/phase-02-stage-2.3-implementation-plan.md`
+implemented: the axiom-dev#9 precedence fix (`native_adapter.py`),
+whole-register integrity checks (`integrity.py`: malformed records,
+duplicate IDs, source revisions, dangling relationships including
+`related:`, unconditional unresolved-reference enforcement),
+`related()`/`impacted()` (`api.py`), and the `check-drift` consumer
+gate (`drift.py` + CLI subcommand) -- merge-base comparison,
+content-blob-bound disposition/waiver cross-referencing, the
+base-vs-head obligation diff, and a direct `compatibility_target`
+diff independent of `impacted()`'s own narrower exemption. 247 tests
+pass (175 pre-existing/carried + 72 new across
+`test_axiom_knowledge_integrity.py`,
+`test_axiom_knowledge_api_related_impacted.py`,
+`test_axiom_knowledge_drift.py`), the latter using real Git
+repositories including actual `git merge --squash` and `git rebase`,
+not simulated equivalents. New governed contract:
+`contracts/axiom-knowledge-register-integrity.md`.
+
+Two genuine defects found and fixed during BUILD, before any external
+review:
+
+- `drift._load_dispositions` was missing its own `return` statement
+  (would have silently returned `None`, breaking every disposition
+  lookup) -- caught by direct code re-reading, fixed before any test
+  ran against it.
+- The plan's own §7.2 upstream-bump rule, as first implemented, routed
+  every upstream transition through `api.impacted()`'s two-case rule --
+  which correctly implements AC26(a) but deliberately **exempts**
+  AC26(b)'s shape (a claim already re-pinned with no scope manifest at
+  all). Fixed: `check-drift` now evaluates every claim party to an
+  observed transition directly, never relying on `impacted()`'s own,
+  narrower, correct-for-a-different-purpose exemption.
+
+One genuine specification conflict found by direct counterexample,
+fixed by disclosure rather than by silently favouring either side:
+the plan's unconditional "`base_ref` must be an ancestor of
+`candidate_head`" non-fast-forward rejection (AC47) is incompatible
+with ordinary pull-request validation (AC37), where the base branch
+legitimately advances past the fork point and is *never* an ancestor
+of the PR's own head -- confirmed by reproducing AC37's own fixture
+and watching the unconditional rule reject it. `check-drift`'s shared
+`--base-ref`/`--candidate-head` pair carries no signal distinguishing
+a `push` invocation from a `pull_request` one, so the two ACs cannot
+both be satisfied by one rule. Resolved for this PR: the ancestor
+check is not wired into the default path (ordinary PR validation
+works); the detection primitive (`_is_ancestor`) exists and is tested
+directly; closing the gap for real needs an explicit CLI mode flag or
+workflow-level condition, neither added this round. Disclosed in
+`contracts/axiom-knowledge-register-integrity.md`'s own "Non-goals /
+disclosed limitations" section for owner decision -- not silently
+resolved either way, and AC47 is not claimed as satisfied by the
+default CLI path.
+
+Not yet independently reviewed or Codex-reviewed; PR A not yet opened.
+
+## PR A corrective round: independent review (Level 2, 2026-12-13)
+
+Disclosed isolation: a freshly-dispatched subagent, same operator, no
+mechanical separation from the session that wrote the code (Level 2
+per `docs/agent-isolation.md`). One blocking finding, confirmed real
+before fixing:
+
+- `check-drift` read the live working tree (`native_adapter.load_register`)
+  for every `candidate_head`-side integrity check, silently
+  substituting whatever was actually checked out for whatever
+  `--candidate-head` named. Demonstrated wrong in both directions by
+  the reviewer's own repro scripts: a healthy named revision wrongly
+  inheriting a later, broken working tree's findings, and -- more
+  dangerous -- a broken named revision wrongly reported clean because
+  the working tree had since moved on to a fix. Contract clause 10
+  claimed this never happened; it was false for every check except
+  `check_identity_changes`.
+
+  Fixed: a new `load_register_index_at_revision` (mirroring
+  `native_adapter.load_register`'s exact malformed/duplicate-id
+  validation logic, sourced from `git show`/`git ls-tree` instead of
+  the filesystem) now backs *both* the `merge_base` and
+  `candidate_head` sides of every integrity check and the obligation
+  diff. `api.impacted()` itself has no revision-aware form and is not
+  given one here (its own public signature reads the working tree by
+  design, and duplicating its logic a second time was rejected as
+  worse than the alternative) -- instead, `run_check_drift` now
+  explicitly verifies the working tree's actual `HEAD` matches the
+  resolved `candidate_head` before calling it, failing closed (exit 2)
+  on a mismatch rather than silently evaluating the wrong tree.
+  `_ls_register_files` was also corrected to a non-recursive listing
+  (`git ls-tree --name-only <rev>:<dir>`, matching `load_register`'s
+  own "no nested descent" convention exactly) -- the prior `-r`
+  recursive form was a latent, lower-severity instance of the same
+  category of bug, not yet manifested in any real fixture.
+
+  Four new regression tests added
+  (`CandidateHeadIsRevisionAwareTests`), reproducing both of the
+  reviewer's repro directions plus a direct proof that the register
+  snapshot itself (not just the final exit code) is revision-aware.
+
+One minor nit fixed: `check_source_revisions` only distinguished
+"falsy" from the literal string `"latest"`, so a non-string truthy
+`compatibility_target` (e.g. an unquoted YAML float) would have
+silently passed. Fixed to require a string explicitly.
+
+Contract updated (clause 10 corrected to state what the code actually
+does now, plus a new clause 15 naming the explicit working-tree
+guard) rather than left overclaiming. 251/251 tests pass.
+
+## PR A corrective round: native Codex review, commit 5bdfc89 (2026-12-13)
+
+Four findings, all confirmed real:
+
+- Codex independently found the same `_ls_register_files` recursive-
+  listing bug the Level 2 independent review's fix had already
+  corrected (both reviews converged on it) -- already fixed by this
+  point, no further action needed.
+- **A disposition with `disposition: rejected`, or no `disposition`
+  field at all, passed the blob-hash check and silently cleared the
+  obligation it should have left open** -- `_disposition_is_malformed`
+  checked `reviewed_by`/`reviewed_date`/`claim_id` but never the
+  `disposition` field's own value. Fixed: only `acknowledged`/`waived`
+  can ever clear a finding; `waived` additionally requires a non-empty
+  `waiver_scope`, per SS7.3.
+- **A sidecar with no `claim_id` (or invalid YAML, or not a mapping)
+  was silently discarded**, invisible to every later check since
+  nothing keys a claim_id-less entry. Fixed: `_load_dispositions` now
+  returns `(dispositions, malformed_findings)`, reporting every
+  unreadable sidecar by file path.
+- **A waiver that cleared a finding left no trace in the report** --
+  contract clause 12/AC27 require a waiver to remain explicitly
+  visible, not indistinguishable from an ordinary pass. Fixed: a new
+  `applied_waivers` field on `DriftReport`, populated at all three
+  sites a disposition can cover a finding (`impacted()` findings,
+  upstream-bump, and the obligation diff's `removed_dependency`
+  check). The existing AC27 test itself was also found to assert
+  nothing meaningful -- it exercised an `added` change (`impacted()`
+  never flags one), so it passed with zero findings to waive in the
+  first place, not because the waiver mechanism worked. Rewritten to
+  use a real modification, with two new tests added for the
+  missing-`waiver_scope` and invalid-status cases, plus one for the
+  orphaned-sidecar case.
+
+Contract clause 12 corrected to match. 254/254 tests pass. Codex
+review requested again on the new head.
+
+## PR A corrective round: native Codex review, commit 4bf81dc (2026-12-13)
+
+Three further findings, all confirmed real:
+
+- **The working-tree-matches-`candidate_head` guard checked commit
+  identity only.** `HEAD` resolving to `candidate_head` does not mean
+  `api.impacted()`/`_load_dispositions()` (direct filesystem reads)
+  actually see `candidate_head`'s own committed content: an
+  uncommitted removal of a flagged reference, or an untracked (never
+  committed) disposition sidecar, bypassed the check entirely despite
+  `HEAD` matching. Fixed: `run_check_drift` now also fails closed on
+  any staged/unstaged/untracked change (`git status --porcelain`),
+  with one deliberate exclusion -- `.axiom-local/events.jsonl`, the
+  by-design local event-log side effect every prior `api.impacted()`
+  call writes, which would otherwise make every *second*
+  `check-drift` call in a given checkout spuriously fail closed.
+- **`check_identity_changes`'s register-path filter was a prefix
+  match**, admitting a file in a nested `examples/` subdirectory that
+  neither register loader in this module ever descends into. Fixed to
+  require a direct child of the register directory, matching
+  `load_register_index_at_revision`'s own "no nested descent"
+  convention exactly.
+- **A disposition's `acknowledged_paths`/`acknowledged_upstream_transition`
+  shape was never validated** before being treated as well-formed --
+  a bare-string entry either passed silently (nothing yet to compare
+  it against) or raised an uncaught `AttributeError` the moment a real
+  finding needed checking against it. Fixed: shape-validated in
+  `_disposition_is_malformed` before any downstream `.get()` call.
+
+Six new regression tests added, two for each finding (both failure
+directions for the dirty-tree guard, a positive confirmation the
+event-log exclusion itself doesn't regress the guard, the nested-
+examples non-match, and the malformed-shape case). Contract updated
+(clauses 13, 15 revised; new clause 16). 259/259 tests pass. Codex
+review requested again on the new head.
+
+## PR A corrective round: native Codex review, commit 625054b (2026-12-13)
+
+Two further findings, both confirmed real:
+
+- **The historical register location was resolved once, from
+  `candidate_head`'s own `knowledge/README.md`, and reused for the
+  `merge_base` snapshot.** A candidate that also relocates the
+  register (changes the `register:` directive) silently produced an
+  empty base register, making a genuinely removed claim at the old
+  location invisible to the obligation diff entirely -- confirmed by
+  a real fixture (relocating from a register containing claim A to a
+  new one containing only claim B produced zero findings). Fixed: a
+  new `resolve_register_relative_at_revision` resolves the register's
+  own location independently at `merge_base`, via a revision-aware
+  `git show` of `knowledge/README.md` at that exact revision, mirroring
+  `discovery._read_register_directive`'s own parsing.
+- **Upstream-transition matching used only a claim's current value**,
+  checked against a project-wide set of distinct observed transitions.
+  Two claims for the same project undergoing *different* transitions
+  in one comparison window cross-matched whenever the first claim's
+  own post-bump value happened to equal the second transition's
+  starting value (claim A: 1.52.3->1.52.4; claim B, same project:
+  1.52.4->1.52.5 -- A's post-bump value, 1.52.4, coincidentally equals
+  B's transition's own `from`), leaving A flagged for a transition it
+  never underwent, with no way for A's own correct disposition to
+  cover it. Fixed: a claim is now only considered party to a
+  transition if its own `merge_base`-side value equals that
+  transition's own starting value.
+
+Two new regression tests added, each reproducing one finding directly
+with a real two-entity fixture. Contract clauses 10/11 updated to
+match. 261/261 tests pass.
+
+## PR A corrective round: native Codex review, commit 38d6ccc (2026-12-13)
+
+**Third corrective round after the initial review -- the bound
+`AGENTS.md` SS14 defaults to.** Two further findings, both confirmed
+real and fixed; per that same bound, no further Codex review is
+requested this round -- see the final report for the explicit
+disclosure.
+
+- **`_diff_name_status` parsed `git diff --name-status`'s default,
+  tab-separated display output**, which Git's own pathname quoting
+  (`core.quotePath`, on by default) escapes a non-ASCII, tab- or
+  backslash-containing path into a different string than the one
+  actually on disk -- a change record built from the quoted form never
+  matched the register's own real dependency path, silently letting a
+  real change through with no finding at all. Fixed: `-z` (NUL-delimited,
+  unquoted output), parsed field-by-field instead of by line/tab.
+- **`check_unresolved_references` raised an uncaught `TypeError`** on
+  valid YAML such as `implementation: [{}]` (a dict or list entry):
+  checking `(field, entry) not in resolved_fields` hashes the tuple,
+  and an unhashable entry crashed the whole gate instead of being
+  reported as an unresolved reference in its own right. Fixed: entry
+  type is checked before the membership test, short-circuiting before
+  any hash attempt.
+
+Four new regression tests added (two per finding: implementation[] and
+tests[] separately for the crash, and a direct `build_change_records`
+check plus a full `run_check_drift` check for the quoting fix).
+Contract clauses 5 and 9 updated to match. 264/264 tests pass, CI
+green on the pushed commit. No further Codex review requested this
+round, per the three-round bound -- see the final report.
+
+## PR A corrective round: independent assessment of commit 9a10cd3, five findings (prompt 013) (2026-12-14)
+
+**One additional bounded corrective cycle, authorised beyond the
+three-round `AGENTS.md` SS14 default** after an independent assessment
+of commit `9a10cd3` (merge readiness 8/10) identified five further
+findings. All five reproduced and fixed, each with new regression
+fixtures demonstrating both the defect and the corrected behaviour.
+
+- **Finding A -- AC47 (non-fast-forward push rejection) was a tested
+  primitive (`_is_ancestor`), never wired into any code path.** Added
+  an explicit `--mode pull-request`/`--mode push` CLI flag
+  (`resolve_revisions`/`run_check_drift` both take `mode`); `push`
+  compares the actual before/after revisions and rejects closed unless
+  `base_ref` is a real ancestor of `candidate_head`; `pull-request`
+  (default) is the pre-existing merge-base behaviour, unaffected.
+  Demonstrated through the actual `cli.main()` entry point, not only
+  the underlying primitive: an ordinary divergent PR still passes
+  under the default mode, a fast-forward push passes under `--mode
+  push` and still detects its own content change, and a force-pushed
+  (non-fast-forward) update is rejected closed (exit 2).
+- **Finding B -- a disposition's `acknowledged_paths` entry bound only
+  to `(path, before_blob, after_blob)`, with no obligation type.** A
+  disposition genuinely reviewing an ordinary content modification
+  could, by blob-hash coincidence (most directly: AC42/AC46's own
+  "reference removed, dependency content unchanged" shape), silently
+  also clear a *dependency removal* finding on the same path that no
+  one ever reviewed as a removal; a rename's own obligation reduced to
+  exactly a plain deletion's shape, with no way to assert what it was
+  actually renamed *to*. Fixed: each entry now carries an `obligation`
+  (`modified`/`deleted`/`renamed`/`removed_dependency`, defaulting to
+  `modified` for backward compatibility with every disposition written
+  before this field existed) that must match the finding's own actual
+  type; a `renamed` entry additionally carries `renamed_to`, checked
+  against the real observed destination, with the "after" blob read
+  from that destination rather than the vanished old path.
+- **Finding C -- dispositions were a direct filesystem read, and the
+  working-tree dirty guard did not see `.gitignore`d paths.** An
+  uncommitted or `.gitignore`d sidecar/register/scope-manifest file
+  was invisible to `git status --porcelain`'s own default scan while
+  still fully visible to a raw filesystem read. Fixed: dispositions
+  are now read via revision-aware `git show`/`git ls-tree`
+  (`_load_dispositions_at_revision`), removing them as a working-tree
+  dependency entirely; the remaining guard (for `api.impacted()`'s own
+  register/scope-manifest reads) now scans with `--ignored`, scoped to
+  just those two directories so an unrelated ignored build artifact
+  elsewhere (`__pycache__/`) does not false-positive.
+- **Finding D -- disposition schema validation had gaps.**
+  `acknowledged_paths: 42` (wrong enclosing type) crashed with an
+  uncaught `TypeError` (`42 or []` evaluates truthy). Two sidecars with
+  different filenames declaring the same `claim_id` silently picked
+  one, discarding the other's review. A sidecar's filename was never
+  checked against its own `claim_id` field. Fixed: enclosing-type
+  validation before iterating; `duplicate_disposition` (checked by
+  claim_id first, independent of filename, since checking filename
+  match first would itself always flag one member of a duplicate pair)
+  and filename/claim-ID mismatch are each their own named, actionable
+  finding.
+- **Finding E -- ambiguous project-wide upstream divergence produced
+  contradictory findings.** When the same base value diverges to more
+  than one distinct target across different claims (A: `1.0`->`2.0`,
+  B: `1.0`->`3.0`), a third, unmoved claim (C, still at `1.0`)
+  previously received two separate, contradictory "not yet re-pinned"
+  findings -- an impossible disposition requirement. Fixed: transitions
+  are grouped by `(project, base_target)`; an unmoved claim caught in a
+  genuinely divergent group receives exactly one
+  `upstream_transition_conflict` finding naming every observed target,
+  clearable by a disposition bound to one specific `(base, head)` pair
+  among them; a claim whose own current value is itself one of the
+  divergent heads is unaffected (still resolved individually, exactly
+  as before).
+
+Contract clauses 8, 10, 11, 12, 15 updated; clause 16 rewritten and
+expanded (schema integrity); "Non-goals" section updated to mark AC47
+and the rename-destination-identity gap resolved, and to name the
+accepted content-replay limitation explicitly rather than reference a
+now-superseded disclosure. 19 new regression tests added (4 push-mode/
+pull-request-mode CLI tests, 2 upstream-conflict tests, 3
+disposition-schema tests, 8 obligation-binding tests, 2 ignored-file
+tests), plus one existing test
+(`test_untracked_disposition_does_not_silently_pass`) revised in place
+to assert the new, better revision-aware outcome (the finding is still
+caught, now because the uncommitted sidecar is simply absent from the
+gate's view, not via a `RevisionError`). 283/283 tests pass; all
+governed documents validate. See the final report for CI status,
+independent review disposition, and the READY/NOT READY
+recommendation.
+
+## PR A corrective round: independent review of commit 0668b65, one new finding (2026-12-14)
+
+**Independent fresh-context review (Level 2, same operator) of the
+prompt-013 corrective round itself**, dispatched per prompt 013 SS4.
+Confirmed findings A-D fixed with no counterexample found; found
+finding E's own fix (the `(project, base_target)` grouping) carried a
+genuine silent-miss defect, distinct from finding E's own documented
+redundant-finding bug and not one of findings A-E:
+
+- **The per-claim project match in the upstream-bump loop checked only
+  a claim's own head-side `upstream.project` field**, while
+  `detect_upstream_changes` (which names the transition's group) uses
+  a head-or-base fallback, since `project` can itself be dropped from
+  a claim's `upstream` block alongside a legitimate
+  `compatibility_target` bump in the same commit. A real single-claim
+  repro (no divergence, no other claims in the project at all) --
+  `upstream: {project: hledger, compatibility_target: "1.0"}` at
+  `merge_base`, bumped to `{compatibility_target: "5.0"}` (`project`
+  key dropped) at `candidate_head` -- produced zero findings at all,
+  silently skipping the one claim its own transition was about and
+  contradicting rule 11's own "every claim actually touched by an
+  observed transition requires a matching disposition, full stop"
+  requirement. Fixed: the per-claim match now uses the identical
+  head-or-base fallback.
+
+One new regression test added
+(`test_claim_with_project_dropped_at_head_is_not_silently_skipped`).
+Contract rule 11 updated. 284/284 tests pass. See the final report for
+CI status and the READY/NOT READY recommendation.
+
+## PR A corrective round: native Codex review of commit 0668b65, two findings (2026-12-14)
+
+Native Codex review requested against commit `0668b65` (the prompt-013
+corrective round); two findings, both confirmed real and fixed:
+
+- **`_ls_register_files` used `git ls-tree --name-only`'s default
+  (quoted) output.** A register file named `café.yaml` is emitted
+  quoted (`"caf\303\251.yaml"`), never matching the `.yaml` suffix
+  filter -- silently dropping it from every scan this function backs,
+  including the integrity checks and disposition discovery (it also
+  lists `knowledge/impact-dispositions/`). A real fixture reproduced
+  an invalid `compatibility_target: latest` on such a file going
+  entirely unreported. Fixed: `-z` (NUL-delimited, unquoted output),
+  matching the fix already applied to `_diff_name_status`.
+- **`detect_upstream_changes` inserted a non-string
+  `compatibility_target` into a `set`.** `check_source_revisions`
+  already correctly flags a non-string value (a YAML mapping or list)
+  as its own `source_revision` finding, but transition detection
+  subsequently tried to add a tuple containing that same unhashable
+  value, raising an uncaught `TypeError` and crashing the whole gate.
+  Fixed: a non-string `base_target`/`head_target` is excluded before
+  it reaches the `set`.
+
+Two new regression tests added
+(`test_non_ascii_register_filename_is_not_silently_dropped`,
+`test_non_string_compatibility_target_does_not_crash_transition_detection`).
+Contract rules 10/11 updated. 286/286 tests pass.
+
+## PR A corrective round: native Codex review of commit 7bdc6a2, two findings (2026-12-14)
+
+Native Codex review requested against commit `7bdc6a2`; two findings,
+both confirmed real and fixed:
+
+- **`candidate_head`'s own register location was resolved via
+  `discover_register_root`'s working-tree read** of
+  `knowledge/README.md`. An uncommitted edit to that marker --
+  redirecting `register:` to a different, clean, tracked directory --
+  silently made `run_check_drift` read the wrong, empty directory for
+  `candidate_head`, hiding a genuine finding in the real register
+  entirely; the dirty guard, scoped only to the *selected* directory
+  and scope-manifests, never looked at the real one or the marker file
+  itself. Fixed two ways: `candidate_head`'s own register location is
+  now resolved the same revision-aware way as `merge_base`'s
+  (`resolve_register_relative_at_revision`, never
+  `discover_register_root`), and the discovery marker itself is now a
+  third pathspec in the working-tree dirty guard's own scope, as an
+  independent second safeguard against `api.impacted()`'s own internal
+  working-tree register discovery.
+- **`check_dangling_relationships` hashed `resolved_into`/`resolves`
+  without checking they were strings first.** Valid YAML such as
+  `resolved_into: [B]` is truthy, so `records.get(resolved_into)`
+  raised an uncaught `TypeError` on the unhashable list instead of
+  being reported, crashing `run_check_drift()` entirely. Fixed: a
+  non-string value is now its own `dangling_relationship` finding,
+  checked before the dict lookup.
+
+Three new regression tests added
+(`test_uncommitted_register_redirect_does_not_silently_hide_the_real_register`
+in `tests/test_axiom_knowledge_drift.py`;
+`test_non_string_resolved_into_does_not_crash`,
+`test_non_string_resolves_does_not_crash` in
+`tests/test_axiom_knowledge_integrity.py`). Contract rules 10, 15 and
+A.4 updated. 289/289 tests pass.
+
+## PR A corrective round: native Codex review of commit fa0e719, two findings (2026-12-14)
+
+Native Codex review requested against commit `fa0e719`; two findings,
+both confirmed real and fixed. Convergence: this is this prompt's
+third corrective round against native Codex findings, the
+`AGENTS.md` SS14 default bound for a single corrective cycle --
+escalation/disclosure, not a further round, applies to anything found
+beyond this point (none was, per the final report).
+
+- **`resolve_register_relative_at_revision` passed the raw, unnormalised
+  `register:` directive value to Git.** A textually-unnormalised but
+  semantically equivalent directive
+  (`register: dev-docs/../dev-docs/compat-register`) resolves fine
+  under `discover_register_root`'s working-tree `Path.resolve()`, but
+  `git ls-tree`/`git show` do not perform the same `..`/`.` collapsing
+  on a tree path -- the directive failed to resolve at all, and
+  `_ls_register_files` returns `[]` identically for "this path does
+  not resolve" and "this directory is genuinely empty," silently
+  hiding every claim in the real register. Fixed: the directive value
+  is normalised (`posixpath.normpath`) before use, with an
+  out-of-repository result falling back to the generic default
+  location.
+- **`extract_dependency_paths` (native_adapter.py) and
+  `check_unresolved_references`/`_check_reference_entries`
+  (integrity.py/native_adapter.py) iterated `implementation[]`/
+  `tests[]`/`evidence[]` without checking the enclosing field was
+  itself a list.** Valid YAML such as `implementation: 42` is truthy
+  (`42 or []` evaluates to `42`), so the unguarded loops raised an
+  uncaught `TypeError` on the field itself, crashing `run_check_drift()`
+  and `get()`/`find()`'s own diagnostic surfacing alike. Fixed: each
+  enclosing field is now type-checked before iteration, reporting a
+  malformed field as its own finding where a finding is this
+  function's own responsibility (`check_unresolved_references`,
+  `_check_reference_entries`), or simply yielding nothing extractable
+  from that field where it is a shared, never-raises extraction
+  (`extract_dependency_paths`).
+
+Seven new regression tests added across
+`tests/test_axiom_knowledge_drift.py`,
+`tests/test_axiom_knowledge_integrity.py` and
+`tests/test_axiom_knowledge_native_adapter.py`. Contract rules 10,
+A.4 and A.5 updated. 296/296 tests pass. See the final report.
+
+### 2026-12-14 — PR A final closeout corrections (prompt 014)
+
+One targeted corrective pass against the independent assessment of
+commit `db30da4` (merge readiness 8.8/10), addressing its four
+residual findings before requesting a final native Codex review and
+proceeding to a merge decision.
+
+- **A `removed_dependency` disposition bound only to `(claim_id,
+  path)`, never to which specific reference *field* was reviewed.** A
+  single claim can name the same file from two distinct fields
+  (`implementation` and `tests`) as two separately removable
+  relationships (`obligation_diff`'s own `(field, path)` pairing); a
+  disposition entry naming only `path`, with matching blob hashes,
+  silently cleared **both** removals even when only one was actually
+  reviewed. Reproduced as a real two-field-same-path counterexample
+  before the fix existed. Fixed: `acknowledged_paths` entries with
+  `obligation: removed_dependency` now also require `field`, checked
+  for an exact match in `_disposition_covers_path`.
+- **Malformed-input regression matrix (table-driven), covering four
+  previously-untested shapes:**
+  - `related: 42` (non-list) crashed `check_dangling_relationships`
+    with an uncaught `TypeError` -- the same class already guarded for
+    `resolved_into`/`resolves`, found to still be open for `related`
+    itself (and in `api.related()`'s own independent iteration of the
+    same field).
+  - `upstream.project: 42` (non-string) did not crash, but silently
+    produced **zero findings** for a genuine, undisposed
+    `compatibility_target` bump: `detect_upstream_changes` admitted
+    the non-string value into its transitions set, then round-tripped
+    it through string interpolation for the finding's own `path`
+    field, while `run_check_drift`'s per-claim matching compared the
+    native, un-interpolated value -- the two no longer compared equal,
+    silently skipping the one claim the transition was actually about.
+    Fixed: `check_source_revisions` now requires `upstream.project`
+    present and a non-empty string; `detect_upstream_changes` now
+    excludes a non-string `project` from its result set entirely,
+    rather than admitting a value its own later consumers cannot
+    reliably match back.
+  - A disposition's `reviewed_before_blob`/`reviewed_after_blob`
+    present but non-string (e.g. an int or list) previously passed
+    `_disposition_is_malformed` unreported -- the later equality test
+    against a real string blob hash would simply never match, masking
+    a genuinely malformed sidecar as an ordinary "not yet reviewed"
+    case.
+  - An `acknowledged_upstream_transition` missing `from` or `to` (or
+    either present but empty/non-string) previously passed the same
+    check unreported, for the same reason.
+  Fixed: each shape is now its own `malformed_disposition`/
+  `dangling_relationship`/`source_revision` finding, never a crash and
+  never a silent pass.
+- **Ledgerkit handoff (`planning/phase-02-stage-2.3-ledgerkit-handoff.md`)
+  §5 extended**: explicit pass-with-valid-disposition and
+  fail-after-a-further-unrelated-change steps added alongside the
+  existing fail-without-disposition step; a real squash-merge-preserves-
+  disposition demonstration added; the push/non-fast-forward scenario
+  now explicitly requires exercising the real GitHub event trigger, not
+  only the underlying CLI primitive. §7's documentation note extended
+  for the new `field` requirement.
+- Documentation reconciled: contract rules 3, 4 and 12 amended;
+  `planning/phase-02-stage-2.3-implementation-plan.md` §9 gained AC50–
+  AC53 for these four findings.
+
+Six new regression tests added (3 field-binding, 1 non-list `related`,
+and two table-driven matrices -- 5 register-field cases, 7
+disposition-field cases -- each run with `subTest` per case). 302/302
+tests pass.
+
+**Independent review (Level 2, fresh-context, same operator) of this
+commit found one further real defect**: the `upstream.project`
+validation above was placed *inside* `check_source_revisions`'s
+pre-existing `kind in (unsupported, unexplained_mismatch)` early
+`continue` — an exemption that legitimately applies to
+`compatibility_target` (nothing yet to pin) but was never meant to
+extend to `project` (which upstream a claim is about, independent of
+whether it has been built yet). This reopened the exact "malformed
+`upstream.project` silently produces zero findings for a genuine
+transition" gap this same finding was added to close, for this one
+`kind` subset — reproduced live: a `kind: unsupported` claim with
+`project: 42` and a real `compatibility_target` bump from `1.0` to
+`2.0` produced zero findings anywhere, identical to the pre-fix
+defect. Fixed by moving the `project` check outside the kind-based
+exemption, so it applies unconditionally while the
+`compatibility_target` exemption itself is untouched. Two more
+regression tests added (one direct, one table-driven across all three
+`kind` values via `subTest`). 304/304 tests pass.
+
+**Native Codex review requested against commit `cc03cce`; one finding,
+confirmed real and fixed.** `_resolve_one`/`extract_dependency_paths`
+(native_adapter.py) extracted a reference's path literally, preserving
+any leading `./` (e.g. `./pkg/mod.py:func`). The unconditional
+existence check (`check_unresolved_references`) resolves a
+`./`-prefixed Git tree path fine, so that reference was never reported
+as unresolved -- but `impacted()`'s own path-change matching and the
+drift gate's obligation diff both compare the extracted path literally
+against `_diff_name_status`'s Git-reported path, which never carries a
+`./` prefix. The two silently never matched: a real, undisposed
+modification to the referenced file produced **zero findings
+anywhere**, for as long as the reference kept its `./`-prefixed
+spelling -- reproduced live before the fix existed. Fixed: the
+extracted path is now canonicalized (`posixpath.normpath`) once, at
+the single shared extraction point every caller already relies on,
+rather than patched separately into each comparison site. Two
+regression tests added (one direct unit test on
+`extract_dependency_paths`, one end-to-end `run_check_drift` fixture).
+306/306 tests pass. Contract rule A (`extract_dependency_paths`
+paragraph) updated.
+
+**Native Codex review requested against commit `3855ab8`; one finding,
+confirmed real and fixed.** `resolve_register_relative_at_revision`
+normalised a `register:` directive's value but never checked that the
+resolved path actually names a Git tree at that revision. A directive
+naming a real, tracked symlink to the actual register directory (e.g.
+`register-link -> dev-docs/compat-register`) resolves fine under
+`discover_register_root`'s working-tree `Path.resolve()`, but
+`git ls-tree <rev>:<path>` only ever operates on a tree-ish -- given a
+symlink's own blob, it fails (`fatal: not a tree object`), and
+`_ls_register_files` previously treated that identically to "this
+directory does not exist at this revision" (a real, by-design
+empty-register case for an early historical revision), silently
+hiding every claim in the real register from every unconditional
+integrity check and the historical obligation diff. Reproduced live: a
+real symlinked register directive produced zero findings for a claim
+with an invalid `compatibility_target: latest`. Fixed: the resolved
+path is now checked via `git cat-file -t <rev>:<path>` immediately
+after normalisation; an existing-but-non-tree path raises
+`RevisionError` (exit 2), while a genuinely nonexistent path is
+unchanged (still the legitimate empty case). Two regression tests
+added (the symlink rejection, and an isolated control confirming the
+genuinely-nonexistent case is untouched). 308/308 tests pass. Contract
+rule 10 updated.
+
+**Native Codex review requested against commit `676b045` (two transient
+review-infrastructure failures before a completed run -- unrelated to
+this PR's own content, confirmed by re-requesting until a real
+`completed`/`failed` status distinction appeared); one finding,
+confirmed real and fixed.** `_git_path_exists_at_revision`
+(integrity.py) used `git cat-file -e`, which only answers "does any
+object exist at this path" -- true for a directory (a Git tree object)
+as well as a file. A bare-path reference naming a directory (e.g.
+`implementation: [pkg]`, SS5.5.1's leading-token fallback, no
+structured separator present) previously passed this check, even
+though the implementation plan's own §5.5.1 requires the fallback
+token to name an existing *file* -- and `impacted()`'s path-change
+matching and the drift gate's obligation diff both compare the
+extracted path against individual file paths from a Git diff, never a
+directory. A change to any file inside that directory produced zero
+findings anywhere, as long as the reference kept naming the directory
+itself. Reproduced live: a real `implementation: [pkg]` fixture, a
+genuine undisposed modification to `pkg/mod.py`, zero findings. Fixed:
+`git cat-file -t`, requiring the result to be exactly `blob`. Two
+regression tests added (one direct unit test, one end-to-end
+`run_check_drift` fixture). 310/310 tests pass. Contract rule A.5
+updated.
+
+**Convergence: this is this prompt's third corrective round against
+native Codex findings on the exact final head, the `AGENTS.md` §14
+default bound for one corrective cycle (already reached once during
+prompt 013's own cycle; reached again here, within prompt 014's own
+single targeted corrective pass) -- escalation/disclosure, not a
+further round, applies to anything found beyond this point.** See the
+final report for the full disposition.

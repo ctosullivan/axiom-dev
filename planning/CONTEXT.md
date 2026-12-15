@@ -175,3 +175,36 @@ Implementation PR A itself requires its own independent review and
 Codex clearance before any merge decision, and merging it still
 requires a **separate** explicit owner approval, not granted by this
 authorisation to commence it.
+
+**Update (2026-12-14): Implementation PR A is open**
+([PR #12](https://github.com/ctosullivan/axiom-dev/pull/12)) and has
+been through three successive bounded corrective cycles: prompt 012
+(initial independent review plus three native-Codex rounds), prompt
+013 (five findings A–E from a separate independent assessment, plus a
+fresh-context independent re-review and three more native-Codex
+rounds), and now prompt 014 (`planning/prompts/014-...md`) — one
+targeted corrective pass addressing four residual findings from an
+independent assessment of commit `db30da4` (knowledge-transition field
+binding, a table-driven malformed-input regression matrix, Ledgerkit
+handoff acceptance-scenario gaps, documentation reconciliation),
+itself followed by a fresh-context independent review (Level 2,
+same operator; one further genuine defect found and fixed — a
+kind-based exemption incorrectly applied to the new `upstream.project`
+check) and three more bounded native-Codex rounds against the exact
+final head each time (the `AGENTS.md` §14 default bound, reached a
+third time across this PR's full history) — each round found exactly
+one further genuine defect (a `./`-prefixed reference bypassing
+impact matching; a symlinked `register:` directive silently resolving
+to an empty register; a bare directory reference bypassing the
+file-existence check), all confirmed real with a live reproduction,
+fixed, and regression-tested. See `CHANGELOG.md` for the itemised
+history of every finding across all three prompts. CI is green and
+310/310 tests pass on the final head,
+`6c2c9a18a73f221cf0496c34c4d1d0405922b567`; all 20 historical review threads resolved with
+evidence of where each fix lives; zero unresolved threads remain.
+**PR #12 is still open, not merged** — stopped at "independently
+reviewed and ready for an owner merge decision" per each prompt's own
+stop condition. Stage 2.3 remains In progress, not Completed; the
+Ledgerkit PR B handoff
+(`planning/phase-02-stage-2.3-ledgerkit-handoff.md`) remains prepared,
+not executed.

@@ -50,7 +50,9 @@ dependency Stage 2.2 established and Stage 2.3's own plan
 Before adding any new CI wiring, run `check-drift` by hand against
 Ledgerkit's real register at its current `main`, with
 `--base-ref`/`--candidate-head` both set to the same current `HEAD`
-(a trivial, empty-diff comparison), to confirm:
+(a trivial, empty-diff comparison; the default `--mode pull-request`
+is correct for this check — there is nothing push-specific being
+validated here), to confirm:
 
 - Zero duplicate IDs, zero malformed records, zero missing/`"latest"`
   source revisions — consistent with this round's own 49-entry
@@ -89,6 +91,22 @@ section at PR B's own start time, not from memory, since §8.3 may have
 been further corrected during PR A's own review cycle. Do not touch
 the existing 5-leg Python test matrix.
 
+**`--mode` is required, and differs by trigger (AC47, resolved in PR A
+via an explicit CLI flag — not a remaining gap to design around here):**
+- The `pull_request`-triggered invocation passes `--mode pull-request`
+  (or omits `--mode`; it is the default) with `--base-ref` the PR's
+  base branch and `--candidate-head` the PR's head — the merge-base
+  comparison §8.3 already specifies.
+- A **separate**, `push`-triggered invocation (if Ledgerkit's own CI
+  also runs `register-drift` on pushes to `main`, which §8.3 should be
+  re-read to confirm at PR B's own start time) passes `--mode push`
+  with `--base-ref` the push event's own `before` SHA and
+  `--candidate-head` its `after` SHA — this is the one invocation
+  `check-drift` will reject closed on a non-fast-forward update
+  (a force-push), per AC47. `check-drift` itself cannot tell which
+  GitHub event invoked it; the workflow's own job/trigger structure is
+  what must pass the correct `--mode`.
+
 ## 5. Positive and negative acceptance scenarios
 
 On a **disposable branch**, never real `main`:
@@ -102,8 +120,41 @@ On a **disposable branch**, never real `main`:
   itself → confirm failure (AC46's own two-PR-evasion case,
   demonstrated once on real data, not only Axiom Dev's synthetic
   fixtures).
+- **Add a `knowledge/impact-dispositions/<claim_id>.yaml` sidecar
+  acknowledging that exact removal** (real `reviewed_before_blob`/
+  `reviewed_after_blob`, `obligation: removed_dependency`, and —
+  contract clause 12 — `field: implementation`) → confirm
+  `register-drift` now passes on the same comparison it just failed.
+  This is prompt 014's own explicit requirement: a demonstrated
+  pass-with-valid-disposition step, not only a fail-without-one step.
+- **Then make a further, genuinely unrelated edit to the same
+  dependency file** (its content, not the reference) on top of the
+  now-disposed commit → confirm `register-drift` fails again. The
+  existing disposition's content-bound blob hashes do not, and must
+  not, carry over to cover a change they were never reviewed against
+  — demonstrated on real data, not only Axiom Dev's own synthetic
+  `test_blob_binding_rejects_coincidentally_matching_transition`-style
+  fixture.
 - A real, legitimate edit to an unrelated file (e.g. a `README.md`
   typo fix) → confirm `register-drift` passes.
+- If a `push`-triggered `register-drift` invocation is added (§4,
+  above): seed a real non-fast-forward update (force-push a rewritten
+  history on the disposable branch itself, never on `main`) → confirm
+  `--mode push` rejects it closed (exit `2`), and that an ordinary
+  fast-forward push on the same disposable branch still evaluates
+  normally. **Confirm both scenarios actually run through the
+  intended workflow trigger** (a real `push` event on the disposable
+  branch, not a manually-invoked CLI call standing in for one) — the
+  demonstration must exercise the same GitHub-event-to-`--mode`
+  wiring §4 describes, not merely the underlying primitive in
+  isolation.
+- **Squash-merge the disposed, now-passing disposable branch into a
+  second disposable branch** standing in for `main` (real
+  `git merge --squash`, never real `main` itself) → confirm
+  `register-drift` still passes against the squashed commit, with the
+  same disposition sidecar unchanged — the content-bound blob-hash
+  binding (clause 12) surviving a real squash, on real Ledgerkit data,
+  not only Axiom Dev's own `SquashRebaseTests` fixtures.
 - Revert every seeded fixture before merging anything from this
   disposable branch into real `main` — the branch itself may be
   deleted afterward; its only purpose is this demonstration.
@@ -121,7 +172,16 @@ Ledgerkit source file outside `dev-docs/tools/axiom_knowledge/` and
 - `dev-docs/compat-register/README.md`: add the brief usage note for
   `check-drift` and the `knowledge/impact-dispositions/` sidecar
   convention, per §8.3's own instruction — a short addition, not a new
-  standalone document.
+  standalone document. Include the `obligation` field each
+  `acknowledged_paths` entry requires (`modified`/`deleted`/`renamed`/
+  `removed_dependency`, defaulting to `modified` if omitted), the
+  `renamed_to` field a `renamed` entry additionally requires, and the
+  `field` value (`implementation`/`tests`) a `removed_dependency` entry
+  additionally requires — a path can carry more than one distinct
+  reference relationship at once, so naming which one was actually
+  reviewed is required, not optional —
+  `contracts/axiom-knowledge-register-integrity.md` clause 12 is the
+  authoritative reference; copy its wording rather than re-deriving it.
 - Ledgerkit's own `CONTEXT.md`/equivalent session-continuity record,
   if one exists at PR B's own time: note the pin bump and new CI job.
 

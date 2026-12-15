@@ -44,3 +44,10 @@ class MalformedError(AxiomKnowledgeError):
 
 class InvalidQueryError(AxiomKnowledgeError):
     """find() was called with a syntactically malformed query string."""
+
+
+class InvalidChangeSpecError(AxiomKnowledgeError):
+    """impacted() was called with a structurally malformed change record
+    (missing base/head, or change_type: renamed missing old_path) --
+    distinct from every legitimate-change case impacted() otherwise
+    handles, per `planning/phase-02-knowledge-api-design.md` SS4."""
