@@ -1291,23 +1291,35 @@ register-drift:
     - name: Check register integrity and drift
       run: |
         "$(git rev-parse --show-toplevel)/dev-docs/tools/axiom_knowledge/axiom-knowledge" \
-          check-drift --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}" \
-                      --candidate-head "${{ github.event.pull_request.head.sha || github.sha }}"
+          check-drift \
+          --mode "${{ github.event_name == 'push' && 'push' || 'pull-request' }}" \
+          --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}" \
+          --candidate-head "${{ github.event.pull_request.head.sha || github.sha }}"
 ```
 
-**Corrected twice now, across two rounds.** Previously: the snippet's
-`--head` used bare `github.sha` unconditionally — correct for a
-`push` event, but wrong for a `pull_request` event, where GitHub
+**Corrected three times now, across three rounds.** First: the
+snippet's `--head` used bare `github.sha` unconditionally — correct
+for a `push` event, but wrong for a `pull_request` event, where GitHub
 Actions sets `github.sha` to the SHA of an **ephemeral, locally
-created merge commit**, not the PR's own head commit. **This round
-(Finding 2)**: fixed that the *checkout step itself* defaults to a
-different synthetic tree (`refs/pull/N/merge`) than either SHA names,
-and fixed that the tool compared the literal `base_ref` rather than
-its merge-base with `candidate_head` (§7.1's own worked counterexample
-— an unrelated base-only commit was wrongly attributed to the
-candidate under the old, uncorrected comparison). Flags renamed to
+created merge commit**, not the PR's own head commit. Second (Finding
+2): fixed that the *checkout step itself* defaults to a different
+synthetic tree (`refs/pull/N/merge`) than either SHA names, and fixed
+that the tool compared the literal `base_ref` rather than its
+merge-base with `candidate_head` (§7.1's own worked counterexample —
+an unrelated base-only commit was wrongly attributed to the candidate
+under the old, uncorrected comparison). Flags renamed to
 `--base-ref`/`--candidate-head` to make the merge-base computation's
-existence visible at the call site, not implied silently.
+existence visible at the call site, not implied silently. **Third
+(prompt 015 §3)**: the snippet above omitted `--mode` entirely, so it
+silently defaulted to `pull-request` (`cli.py`'s own default) on every
+trigger, including a `push` event — defeating AC47's non-fast-forward
+rejection, which only activates under `--mode push`
+(`drift.run_check_drift`'s own `mode` parameter, exercised by
+`cli.py`'s `--mode {pull-request,push}` flag, default
+`pull-request`). The snippet now sets `--mode` explicitly from
+`github.event_name`, matching the Ledgerkit handoff document's own
+§4 prose, which already described this correctly before this
+snippet itself was corrected to match it.
 
 No `pip install` step of its own — the launcher self-bootstraps (§1),
 confirmed directly from the real script, not assumed. No change to
