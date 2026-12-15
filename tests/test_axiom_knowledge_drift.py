@@ -1206,6 +1206,29 @@ class ObligationDiffTests(DriftTestCase):
         self.assertEqual(resolved, "dev-docs/does-not-exist-yet")
         self.assertEqual(drift._ls_register_files(self.repo, head, resolved), [])
 
+    def test_symlinked_marker_is_rejected_not_silently_misread(self):
+        """Found by native Codex review of this PR's own final head,
+        commit `9fb57cc` (prompt 015): when `knowledge/README.md`
+        itself (not the `register:` directive's own target, the
+        adjacent case above) is a committed symlink, `git show
+        <rev>:knowledge/README.md` returns the symlink's *target
+        text*, not the file it points to -- that text has no
+        `register:` line, so this function previously fell back to
+        the generic default location, silently disagreeing with
+        `api.impacted()`'s own working-tree read, which follows the
+        symlink and uses the real marker's directive."""
+        sup.write_claim(self.repo, "LK-D-075", implementation=[], tests=[], compatibility_target="latest")
+        readme_path = self.repo / "knowledge" / "README.md"
+        readme_path.unlink()
+        (self.repo / "knowledge" / "marker-target.md").write_text(
+            f"# Knowledge marker\nregister: {sup.DEFAULT_REGISTER_RELATIVE}\n", encoding="utf-8"
+        )
+        readme_path.symlink_to("marker-target.md")
+        sup.run_git(self.repo, "add", "-A")
+        sup.run_git(self.repo, "commit", "-q", "-m", "symlink the discovery marker itself")
+        with self.assertRaises(drift.RevisionError):
+            drift.run_check_drift(str(self.repo), self.base, "HEAD")
+
 
 class CandidateHeadIsRevisionAwareTests(DriftTestCase):
     """Regression for a real finding from this PR's own independent

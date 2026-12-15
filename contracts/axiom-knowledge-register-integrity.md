@@ -343,6 +343,28 @@ without redesign:
       tracked symlinked register directive silently produced zero
       findings for a claim with an invalid `compatibility_target:
       latest` before this fix.
+    - Found by native Codex review of this PR's own final head,
+      commit `9fb57cc` (prompt 015): the **discovery marker itself**
+      (`knowledge/README.md`, distinct from the `register:` directive
+      *target* above) must also not be a symlink at the revision in
+      question, checked via `git ls-tree <rev> -- <path>`'s own mode
+      field (`120000` is Git's symlink mode; a symlink and a regular
+      file are both plain blobs, so this is a different check from
+      the blob/tree object-type check above). Rejected closed
+      (`RevisionError`) before the marker's blob content is ever
+      read, never silently parsed: `git show <rev>:<path>` on a
+      symlinked marker returns the link's *target text*
+      (e.g. `../marker.md`), not the file it points to, since a
+      revision-aware read never follows filesystem symlinks the way
+      `discover_register_root`'s working-tree counterpart does. The
+      target text contains no `register:` line, so the unguarded
+      version silently fell back to the generic default location
+      while `api.impacted()` followed the symlink and used the real
+      marker's own directive — the two disagreeing about which
+      register is authoritative for the same revision. Reproduced
+      live: a real, tracked `knowledge/README.md -> ../marker.md`
+      symlink produced zero integrity findings for a claim with an
+      invalid `compatibility_target: latest` before this fix.
 11. Calls, unconditionally and independently of one another's result:
     checks A.1–A.5 above (against `candidate_head`); `api.impacted()`
     (against the built change records); a **direct**

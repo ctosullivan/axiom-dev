@@ -364,7 +364,40 @@ def resolve_register_relative_at_revision(repo_root: Path, revision: str) -> str
     still treated as the legitimate empty-register case, unchanged --
     only an existing-but-wrong-type path is rejected. Found by native
     Codex review of this PR's own prompt-014 corrective commit, with a
-    real symlinked-register-directory fixture."""
+    real symlinked-register-directory fixture.
+
+    **The marker itself (`knowledge/README.md`) must not be a symlink
+    at `revision` -- rejected closed, never silently misread as the
+    marker's own body** (finding, prompt 015). Git stores a symlink as
+    an ordinary blob holding the link *target string*; `git show
+    <rev>:<path>` on a symlinked marker therefore returns that target
+    text (e.g. `../marker.md`), not the file it points to, since this
+    revision-aware read never follows filesystem symlinks the way
+    `discover_register_root`'s working-tree counterpart does. The
+    target text contains no `register:` line, so this function
+    silently fell back to the generic default location while
+    `api.impacted()` (via the working-tree read) followed the symlink
+    and used the real marker's own directive -- the two disagreeing
+    about which register is authoritative for the same revision, with
+    the integrity checks here inspecting an effectively empty register
+    while `impacted()` inspected the real one. Found by native Codex
+    review of this PR's own final head, commit `9fb57cc`, with a real
+    `knowledge/README.md -> ../marker.md` fixture. Mode `120000` in
+    `git ls-tree`'s output is Git's own symlink marker (distinct from
+    the blob/tree object-type check elsewhere in this module, since a
+    symlink and a regular file are both plain blobs; only the tree
+    entry's *mode* distinguishes them)."""
+    marker_mode_result = _git(repo_root, "ls-tree", revision, "--", MARKER_RELATIVE_PATH)
+    if marker_mode_result.returncode == 0 and marker_mode_result.stdout.strip():
+        mode = marker_mode_result.stdout.split(None, 1)[0]
+        if mode == "120000":
+            raise RevisionError(
+                f"'{MARKER_RELATIVE_PATH}' at revision '{revision}' is a symlink -- "
+                "a revision-aware read returns the link's target text, not the "
+                "marker file it points to, which would silently misread or bypass "
+                "its register: directive; commit the marker itself as a regular "
+                "file, not a symlink"
+            )
     text_result = _git(repo_root, "show", f"{revision}:{MARKER_RELATIVE_PATH}")
     if text_result.returncode != 0:
         return DEFAULT_REGISTER_RELATIVE_PATH
