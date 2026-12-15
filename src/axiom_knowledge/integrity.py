@@ -333,6 +333,20 @@ def check_unresolved_references(
                     findings.append(_unresolved("tests", entry, claim_id,
                                                  "does not parse into a path, even under the SS5.5.1 fallback"))
 
+        # The enclosing `evidence` field itself must be a list before
+        # trusting `extract_dependency_paths` to have covered it -- that
+        # function silently treats a non-list `evidence` the same as an
+        # absent one (`evidence if isinstance(evidence, list) else []`,
+        # by design: it never raises for any input shape), so a
+        # malformed `evidence: 42` produced no finding anywhere,
+        # identically to the `implementation`/`tests` gap this same
+        # function already closes above. Found by native Codex review
+        # of this PR's own final head, commit 9555117 (prompt 015).
+        evidence = native.get("evidence")
+        if evidence is not None and not isinstance(evidence, list):
+            findings.append(_unresolved("evidence", evidence, claim_id,
+                                         f"evidence is not a list (got {type(evidence).__name__})"))
+
         for dep in resolved:
             revision = dep["pinned_at"] if dep["pinned_at"] else consumer_revision
             if not _git_path_exists_at_revision(repo_root, revision, dep["path"]):

@@ -384,6 +384,25 @@ class UnresolvedReferenceTests(IntegrityTestCase):
         findings = integrity.check_unresolved_references(self.load(), self.repo, head)  # must not raise
         self.assertTrue(any(f.get("claim_id") == "LK-COMPAT-X-030" and f.get("field") == "implementation" for f in findings))
 
+    def test_non_list_evidence_field_reported_not_silently_skipped(self):
+        """Native Codex review of this PR's own final head, commit
+        9555117 (prompt 015): `extract_dependency_paths` treats a
+        non-list `evidence` exactly like an absent one, by design (it
+        never raises). Unlike `implementation`/`tests` above, nothing
+        validated the enclosing `evidence` field itself, so a
+        committed `evidence: 42` produced no finding anywhere --
+        silently accepted rather than crashing or being reported."""
+        path = self.register_root / "LK-COMPAT-X-031.yaml"
+        path.write_text(
+            "id: LK-COMPAT-X-031\narea: parser.example\nkind: compatible\nevidence: 42\nimplementation: []\ntests: []\n",
+            encoding="utf-8",
+        )
+        _run_git(self.repo, "add", "-A")
+        _run_git(self.repo, "commit", "-q", "-m", "add non-list evidence field")
+        head = _run_git(self.repo, "rev-parse", "HEAD")
+        findings = integrity.check_unresolved_references(self.load(), self.repo, head)  # must not raise
+        self.assertTrue(any(f.get("claim_id") == "LK-COMPAT-X-031" and f.get("field") == "evidence" for f in findings))
+
     def test_historical_pinned_evidence_validated_against_its_own_pin(self):
         """AC45: an evidence item pinned to an older revision, where its ref
         existed then but not at the current HEAD, must not fail."""

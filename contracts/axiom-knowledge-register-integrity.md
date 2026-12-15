@@ -126,7 +126,16 @@ promotes `derived.status`.
    malformed entry inside a genuinely-a-list field. **A non-*list*
    `related:` field itself** (valid YAML such as `related: 42`) **is
    also its own finding** (same class, prompt 014, rule 4 above),
-   checked before the field is ever iterated.
+   checked before the field is ever iterated. **A non-*list*
+   `evidence:` field itself** (valid YAML such as `evidence: 42`) **is
+   also its own finding**, checked the same way `implementation`/
+   `tests` already were — found by native Codex review of this PR's
+   own final head, commit `9555117` (prompt 015): unlike
+   `implementation`/`tests`, nothing validated the enclosing
+   `evidence` field itself, so a malformed `evidence: 42` was silently
+   accepted with no finding anywhere, since `extract_dependency_paths`
+   (below) never raises for any input shape by design and this check
+   is where that enclosing-field validation belongs.
 
 All five checks reuse `native_adapter.extract_dependency_paths` for
 path extraction — the same function `impacted()` and the drift gate's
@@ -142,7 +151,12 @@ resolves to no path at all is handled; reporting a malformed enclosing
 field as its own finding is check A.5's own responsibility, not this
 shared extraction's (found by the same prompt-013 review round,
 commit `fa0e719`, with a real fixture that previously crashed this
-function directly).
+function directly). **This responsibility was not actually discharged
+for `evidence:` until prompt 015** — `implementation`/`tests` were
+validated from the start, but the enclosing `evidence` field itself
+had no analogous check, so a malformed `evidence: 42` was silently
+accepted rather than crashing or being reported; closed by the same
+check, same pattern, same commit referenced above.
 
 **The extracted path is canonicalized (`posixpath.normpath`) before
 being returned, for every entry shape** (finding, prompt 014): a
