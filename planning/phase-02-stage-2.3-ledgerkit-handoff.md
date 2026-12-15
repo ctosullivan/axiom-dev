@@ -14,18 +14,26 @@ dependency Stage 2.2 established and Stage 2.3's own plan
 
 ## 1. Preconditions
 
-- Axiom Dev Implementation PR A merged to `main`.
-- The exact merge commit SHA recorded here before PR B starts (left
-  blank; fill in at that time — **do not infer it from this document's
-  own authoring date**).
+- Axiom Dev Implementation PR A merged to `main`: **done**. PR #12,
+  merge commit `3e1938127e5b7f167fb5c29973ca9cea5414203f`, merged
+  2026-12-15. Final reviewed head `3119db737972de11779f787239d33af727ef52f1`
+  — 312/312 tests passing, 22 native Codex review threads, 0
+  unresolved, all required CI checks green on both the final PR head
+  and the post-merge `main` commit itself (re-confirmed independently,
+  not inferred from the pre-merge state).
 - Ledgerkit's own `main` re-confirmed in sync with `origin/main`, no
-  uncommitted changes, before branching.
+  uncommitted changes, before branching. **Not yet done** — this is
+  PR B's own first step, still unauthorised under this document.
 
 ## 2. Pinned-library adoption
 
 - Update `dev-docs/tools/axiom_knowledge/PINNED-REVISION.md` to name
-  Implementation PR A's merge commit (replacing the current pin,
-  `1dbb0abfdef567ec9f3d11595d5efcc0b25e9819`).
+  Implementation PR A's merge commit,
+  `3e1938127e5b7f167fb5c29973ca9cea5414203f` (replacing the current
+  pin, `1dbb0abfdef567ec9f3d11595d5efcc0b25e9819`). **Re-verify this
+  value against axiom-dev's own `main` at PR B's own start time** —
+  recorded here as of this document's own reconciliation
+  (2026-12-15), not assumed current indefinitely.
 - Copy `src/axiom_knowledge/` from that exact commit, verbatim,
   exactly as the existing pin was established — no modification during
   the copy.
@@ -109,55 +117,87 @@ via an explicit CLI flag — not a remaining gap to design around here):**
 
 ## 5. Positive and negative acceptance scenarios
 
-On a **disposable branch**, never real `main`:
+On a **disposable branch**, never real `main`. Kept as three distinct
+groups (prompt 015 §3) rather than one flat list, since the
+general source-drift lifecycle and the dependency-removal lifecycle
+exercise different obligation types and different contract clauses
+and should not be demonstrated as a single conflated walkthrough.
+
+### 5a. General integrity scenarios
 
 - Seed a real duplicate ID (copy an existing entry's file, change
   nothing but the filename) → confirm `register-drift` fails.
 - Seed a real dangling `resolved_into` (edit one existing entry to
   point at a nonexistent id) → confirm failure.
+
+### 5b. Source-drift acceptance scenarios (ordinary `modified` obligation)
+
+This is the general disposition lifecycle — distinct from 5c below,
+which is specifically about the `removed_dependency` obligation and
+its field-binding requirement.
+
+- Edit a real source file behind a claim's `implementation`
+  obligation, without adding a disposition → confirm `register-drift`
+  fails (`modified` obligation, no covering disposition).
+- **Add a `knowledge/impact-dispositions/<claim_id>.yaml` sidecar**
+  acknowledging that exact modification (real `reviewed_before_blob`/
+  `reviewed_after_blob`, `obligation: modified`) → confirm
+  `register-drift` now passes on the same comparison it just failed.
+- **Then make a further, genuinely unrelated edit to the same file**
+  on top of the now-disposed commit → confirm `register-drift` fails
+  again (stale disposition: the existing content-bound blob hashes do
+  not carry over to a change they were never reviewed against).
+- A real, legitimate edit to an unrelated file (e.g. a `README.md`
+  typo fix) → confirm `register-drift` passes (no false positive).
+- **Squash-merge the disposed, now-passing disposable branch into a
+  second disposable branch** standing in for `main` (real
+  `git merge --squash`, never real `main` itself) → confirm
+  `register-drift` still passes against the squashed commit, with the
+  same disposition sidecar unchanged, on real Ledgerkit data, not only
+  Axiom Dev's own `SquashRebaseTests` fixtures.
+
+### 5c. Dependency-removal scenarios (`removed_dependency` obligation, field-bound)
+
 - Remove a real claim's `implementation[]` reference to a real
   dependency, in a commit that does not touch the dependency file
   itself → confirm failure (AC46's own two-PR-evasion case,
   demonstrated once on real data, not only Axiom Dev's synthetic
   fixtures).
-- **Add a `knowledge/impact-dispositions/<claim_id>.yaml` sidecar
-  acknowledging that exact removal** (real `reviewed_before_blob`/
-  `reviewed_after_blob`, `obligation: removed_dependency`, and —
-  contract clause 12 — `field: implementation`) → confirm
-  `register-drift` now passes on the same comparison it just failed.
+- **Add a disposition sidecar acknowledging that exact removal** (real
+  `reviewed_before_blob`/`reviewed_after_blob`,
+  `obligation: removed_dependency`, and — contract clause 12 —
+  `field: implementation`) → confirm `register-drift` now passes.
   This is prompt 014's own explicit requirement: a demonstrated
   pass-with-valid-disposition step, not only a fail-without-one step.
 - **Then make a further, genuinely unrelated edit to the same
   dependency file** (its content, not the reference) on top of the
   now-disposed commit → confirm `register-drift` fails again. The
-  existing disposition's content-bound blob hashes do not, and must
-  not, carry over to cover a change they were never reviewed against
-  — demonstrated on real data, not only Axiom Dev's own synthetic
+  existing disposition's content-bound blob hashes and `field`
+  binding do not, and must not, carry over to cover a change they
+  were never reviewed against — demonstrated on real data, not only
+  Axiom Dev's own synthetic
   `test_blob_binding_rejects_coincidentally_matching_transition`-style
   fixture.
-- A real, legitimate edit to an unrelated file (e.g. a `README.md`
-  typo fix) → confirm `register-drift` passes.
-- If a `push`-triggered `register-drift` invocation is added (§4,
-  above): seed a real non-fast-forward update (force-push a rewritten
-  history on the disposable branch itself, never on `main`) → confirm
-  `--mode push` rejects it closed (exit `2`), and that an ordinary
-  fast-forward push on the same disposable branch still evaluates
-  normally. **Confirm both scenarios actually run through the
-  intended workflow trigger** (a real `push` event on the disposable
-  branch, not a manually-invoked CLI call standing in for one) — the
-  demonstration must exercise the same GitHub-event-to-`--mode`
-  wiring §4 describes, not merely the underlying primitive in
-  isolation.
-- **Squash-merge the disposed, now-passing disposable branch into a
-  second disposable branch** standing in for `main` (real
-  `git merge --squash`, never real `main` itself) → confirm
-  `register-drift` still passes against the squashed commit, with the
-  same disposition sidecar unchanged — the content-bound blob-hash
-  binding (clause 12) surviving a real squash, on real Ledgerkit data,
-  not only Axiom Dev's own `SquashRebaseTests` fixtures.
-- Revert every seeded fixture before merging anything from this
-  disposable branch into real `main` — the branch itself may be
-  deleted afterward; its only purpose is this demonstration.
+- **Squash-merge the disposed, now-passing disposable branch** as in
+  5b → confirm `register-drift` still passes, with the field-bound
+  disposition sidecar unchanged, surviving a real squash.
+
+### 5d. CI-trigger-mode scenarios (§4's push/pull-request wiring)
+
+If a `push`-triggered `register-drift` invocation is added (§4,
+above): seed a real non-fast-forward update (force-push a rewritten
+history on the disposable branch itself, never on `main`) → confirm
+`--mode push` rejects it closed (exit `2`), and that an ordinary
+fast-forward push on the same disposable branch still evaluates
+normally. **Confirm both scenarios actually run through the intended
+workflow trigger** (a real `push` event on the disposable branch, not
+a manually-invoked CLI call standing in for one) — the demonstration
+must exercise the same GitHub-event-to-`--mode` wiring §4 describes,
+not merely the underlying primitive in isolation.
+
+Revert every seeded fixture before merging anything from this
+disposable branch into real `main` — the branch itself may be deleted
+afterward; its only purpose is this demonstration.
 
 ## 6. Consumer-side regression tests
 

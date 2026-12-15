@@ -25,9 +25,11 @@ fresh-context acceptance test is accepted at best-effort isolation
 only, not the migration handoff's own stronger "genuinely new Claude
 Code session" criterion, which was not demonstrated by either
 repository; [`axiom-dev#9`](https://github.com/ctosullivan/axiom-dev/issues/9)
-(a real, confirmed-latent precedence defect) is accepted as deferred
-on condition it receives a regression-tested fix in Stage 2.3 before
-any stronger assurance gating; and improved development effectiveness
+(a real, confirmed-latent precedence defect) was accepted as deferred
+on condition it received a regression-tested fix in Stage 2.3 before
+any stronger assurance gating — **satisfied and closed 2026-12-15**,
+PR A's merge commit `3e1938127e5b7f167fb5c29973ca9cea5414203f`; and
+improved development effectiveness
 remains unproven. The objective is a reusable, knowledge-based methodology
 packaged for independent adoption. The [roadmap](ROADMAP.md) and
 [Phase 2 proposal](phase-02-template.md) put a **real Ledgerkit/hledger
@@ -92,10 +94,11 @@ dependency or the project's purpose.
   own stronger §C.3 criterion (a genuinely new Claude Code session)
   was not demonstrated by either repository, and is recorded as such,
   not passed under that stricter reading. `axiom-dev#9` (a real,
-  confirmed-latent precedence bug in the pinned `native_adapter.py`,
-  **still open**) assessed as non-blocking and accepted as deferred
-  **on condition it is fixed, with a regression test, in Stage 2.3
-  before any stronger assurance gating**. Full detail:
+  confirmed-latent precedence bug in the pinned `native_adapter.py`)
+  assessed as non-blocking and accepted as deferred **on condition it
+  is fixed, with a regression test, in Stage 2.3 before any stronger
+  assurance gating** — **satisfied and closed 2026-12-15**, see the
+  2026-12-15 update below. Full detail:
   `planning/archive/phase-02-stage-2.2/README.md`,
   `planning/retros/phase-02-stage-2.2.md`. [PR #10](https://github.com/ctosullivan/axiom-dev/pull/10)
   carried these closeout changes and **merged 2026-11-29, merge commit
@@ -176,35 +179,39 @@ Codex clearance before any merge decision, and merging it still
 requires a **separate** explicit owner approval, not granted by this
 authorisation to commence it.
 
-**Update (2026-12-14): Implementation PR A is open**
-([PR #12](https://github.com/ctosullivan/axiom-dev/pull/12)) and has
-been through three successive bounded corrective cycles: prompt 012
-(initial independent review plus three native-Codex rounds), prompt
-013 (five findings A–E from a separate independent assessment, plus a
-fresh-context independent re-review and three more native-Codex
-rounds), and now prompt 014 (`planning/prompts/014-...md`) — one
-targeted corrective pass addressing four residual findings from an
-independent assessment of commit `db30da4` (knowledge-transition field
-binding, a table-driven malformed-input regression matrix, Ledgerkit
-handoff acceptance-scenario gaps, documentation reconciliation),
-itself followed by a fresh-context independent review (Level 2,
-same operator; one further genuine defect found and fixed — a
-kind-based exemption incorrectly applied to the new `upstream.project`
-check) and three more bounded native-Codex rounds against the exact
-final head each time (the `AGENTS.md` §14 default bound, reached a
-third time across this PR's full history) — each round found exactly
-one further genuine defect (a `./`-prefixed reference bypassing
-impact matching; a symlinked `register:` directive silently resolving
-to an empty register; a bare directory reference bypassing the
-file-existence check), all confirmed real with a live reproduction,
-fixed, and regression-tested. See `CHANGELOG.md` for the itemised
-history of every finding across all three prompts. CI is green and
-310/310 tests pass on the final head,
-`6c2c9a18a73f221cf0496c34c4d1d0405922b567`; all 20 historical review threads resolved with
-evidence of where each fix lives; zero unresolved threads remain.
-**PR #12 is still open, not merged** — stopped at "independently
-reviewed and ready for an owner merge decision" per each prompt's own
-stop condition. Stage 2.3 remains In progress, not Completed; the
-Ledgerkit PR B handoff
-(`planning/phase-02-stage-2.3-ledgerkit-handoff.md`) remains prepared,
-not executed.
+**Update (2026-12-15): Implementation PR A merged.**
+[PR #12](https://github.com/ctosullivan/axiom-dev/pull/12) went
+through four successive bounded corrective cycles across three
+prompts — 012 (initial independent review plus three native-Codex
+rounds), 013 (five findings A–E from a separate independent
+assessment, plus a fresh-context re-review and three more native-Codex
+rounds), 014 (one targeted pass addressing four residual findings —
+knowledge-transition field binding, a table-driven malformed-input
+regression matrix, Ledgerkit handoff acceptance-scenario gaps,
+documentation reconciliation — itself followed by a fresh-context
+independent review finding and fixing one further defect, and three
+more bounded native-Codex rounds each finding and fixing exactly one
+further genuine defect), and 015 (`planning/prompts/015-...md`:
+final-head Codex re-verification before merge, found and fixed two
+further genuine defects — a malformed non-list `evidence:` field
+silently skipped rather than reported; a symlinked discovery marker
+itself, `knowledge/README.md`, silently misread as an empty default
+register — then a clean third round, 0 unresolved). See
+`CHANGELOG.md` for the itemised history of every finding across all
+four prompts. **Merged 2026-12-15, merge commit
+`3e1938127e5b7f167fb5c29973ca9cea5414203f`**, from final reviewed head
+`3119db737972de11779f787239d33af727ef52f1` — CI green (10/10 required
+checks) on both that head and the post-merge `main` commit itself,
+re-confirmed independently; 312/312 tests pass; 22 historical native
+Codex review threads resolved with evidence of where each fix lives,
+zero unresolved. [`axiom-dev#9`](https://github.com/ctosullivan/axiom-dev/issues/9)
+(Stage 2.2's accepted deferred precedence defect) is fixed in this
+merge (the pre-existing `# axiom-dev#9 fix` in `native_adapter.py`,
+with its own regression test) and **closed**, satisfying Stage 2.2's
+own acceptance condition. **Stage 2.3 remains In progress, not
+Completed** — PR A's merge is not the same as the stage being
+demonstrated or confirmed; the Ledgerkit PR B handoff
+(`planning/phase-02-stage-2.3-ledgerkit-handoff.md`, reconciled with
+the actual merged revision and implementation contract this round)
+remains prepared, not executed, and still requires its own separate
+owner authorisation before any Ledgerkit-side change.
